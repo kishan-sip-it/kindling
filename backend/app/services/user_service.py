@@ -18,7 +18,7 @@ class SelfDeactivationError(Exception):
 
 def create_user(db: Session, data: UserCreate) -> User:
     user = User(
-        email=data.email,
+        email=data.email.strip().lower(),  # stored lowercased; unique on lower(email) since 0002
         full_name=data.full_name,
         hashed_password=hash_password(data.password),
         role=data.role,
@@ -34,7 +34,7 @@ def authenticate_user(db: Session, email: str, password: str) -> Optional[User]:
     checks that separately so a deactivated account gets a specific
     'account deactivated' message instead of being indistinguishable from
     a wrong password."""
-    user = db.query(User).filter(User.email == email).first()
+    user = db.query(User).filter(User.email == email.strip().lower()).first()
     if not user or not verify_password(password, user.hashed_password):
         return None
     return user

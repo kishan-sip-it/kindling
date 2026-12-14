@@ -6,3 +6,7 @@ extend-exclude = [".venv"]
 select = ["E4", "E7", "E9", "F", "I", "B"]
 # FastAPI's Depends()/Query() in parameter defaults is the framework idiom.
 ignore = ["B008"]
+
+[lint.isort]
+# backend/alembic/ (migration scripts) is not the alembic package.
+known-third-party = ["alembic"]

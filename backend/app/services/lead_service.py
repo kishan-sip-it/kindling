@@ -106,7 +106,7 @@ def update_status(db: Session, lead: Lead, new_status: LeadStatus, actor: User) 
     db.refresh(lead)
     log_activity(
         db, lead.id, action="status_changed",
-        detail=f"{old_status.value} → {new_status.value}", actor_id=actor.id,
+        detail=f"{LeadStatus(old_status).value} → {LeadStatus(new_status).value}", actor_id=actor.id,
     )
     return lead
 

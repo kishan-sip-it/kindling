@@ -41,27 +41,35 @@ os.environ.pop("DATABASE_URL_UNPOOLED", None)
 # lets the app import (the engine never connects) and points nowhere real.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL or "postgresql+psycopg://unset@127.0.0.1:1/unset_test"
 
+from alembic import command  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app import models  # noqa: E402,F401  (registers tables on Base.metadata)
 from app.auth import hash_password  # noqa: E402
-from app.database import Base, engine, get_db  # noqa: E402
+from app.database import engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User, UserRole  # noqa: E402
+from tests.migration_helpers import alembic_cfg, fresh_db  # noqa: E402
 
 
 @pytest.fixture(scope="session")
 def _schema():
-    """Fresh public schema once per run (K2 replaces create_all with alembic upgrade head)."""
+    """Fresh public schema once per run, built by `alembic upgrade head`
+    (the URL goes to Alembic through cfg.attributes, never the environment)."""
     if not TEST_DATABASE_URL:
         pytest.exit("TEST_DATABASE_URL is not set. Run: eval \"$(scripts/test-db.sh env)\"", returncode=2)
-    with engine.begin() as conn:
-        conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
-        conn.execute(text("CREATE SCHEMA public"))
-        Base.metadata.create_all(bind=conn)
+    fresh_db(TEST_DATABASE_URL).dispose()
+    command.upgrade(alembic_cfg(TEST_DATABASE_URL), "head")
     yield
+
+
+@pytest.fixture
+def migr_url():
+    """URL of the separate migration test database (already safety-checked above)."""
+    url = os.environ.get("TEST_MIGR_DATABASE_URL")
+    if not url:
+        pytest.fail("TEST_MIGR_DATABASE_URL is not set. Run: eval \"$(scripts/test-db.sh env)\"")
+    return url
 
 
 @pytest.fixture

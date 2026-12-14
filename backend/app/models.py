@@ -14,25 +14,38 @@ Data model for the lead management app.
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import CHAR, Boolean, Column, DateTime, ForeignKey, String, Text, TypeDecorator
-from sqlalchemy import Enum as SAEnum
+from sqlalchemy import (
+    CHAR,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    TypeDecorator,
+    func,
+)
 from sqlalchemy.orm import relationship
 
-from app.database import Base
+from app.db_base import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 class GUID(TypeDecorator):
-    """Portable UUID-as-string column — stores as CHAR(36) on any backend
-    (SQLite for tests, Postgres in production) instead of relying on
-    postgresql.UUID, which SQLite can't create tables with. Values are
-    always plain str(uuid.uuid4()) so both dialects behave identically."""
-    impl = CHAR
-    cache_ok = True
+    """UUID stored as CHAR(36), the type v1 production uses for every id.
 
-    def load_dialect_impl(self, dialect):
-        return dialect.type_descriptor(CHAR(36))
+    impl is CHAR(36) itself: with psycopg 3, dialect.type_descriptor(CHAR)
+    turns into VARCHAR, which would not match the production columns.
+    Values are always plain str(uuid.uuid4())."""
+    impl = CHAR(36)
+    cache_ok = True
 
     def process_bind_param(self, value, dialect):
         return str(value) if value is not None else None
@@ -44,11 +57,13 @@ class GUID(TypeDecorator):
 
 
 class UserRole(str, enum.Enum):
+    """Python-side validation only; the column is varchar + CHECK (migration 0002)."""
     admin = "admin"
     member = "member"
 
 
 class LeadStatus(str, enum.Enum):
+    """Python-side validation only; the column is varchar + CHECK (migration 0002)."""
     new = "new"
     contacted = "contacted"
     qualified = "qualified"
@@ -56,22 +71,32 @@ class LeadStatus(str, enum.Enum):
     lost = "lost"
 
 
+USER_ROLES = tuple(r.value for r in UserRole)
+LEAD_STATUSES = tuple(s.value for s in LeadStatus)
+
+
+def _in_check(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint(_in_check("role", USER_ROLES), name="ck_users_role"),)
 
     id = Column(GUID(), primary_key=True, default=lambda: str(uuid.uuid4()))
-    email = Column(String(255), unique=True, nullable=False, index=True)
+    email = Column(String(255), nullable=False)  # stored lowercased; unique on lower(email)
     full_name = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
-    role = Column(SAEnum(UserRole), nullable=False, default=UserRole.member)
+    role = Column(String(16), nullable=False, default=UserRole.member.value)
     is_active = Column(Boolean, nullable=False, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
     assigned_leads = relationship("Lead", back_populates="assigned_to", foreign_keys="Lead.assigned_to_id")
 
 
 class Lead(Base):
     __tablename__ = "leads"
+    __table_args__ = (CheckConstraint(_in_check("status", LEAD_STATUSES), name="ck_leads_status"),)
 
     id = Column(GUID(), primary_key=True, default=lambda: str(uuid.uuid4()))
     name = Column(String(255), nullable=False)
@@ -81,13 +106,13 @@ class Lead(Base):
     company_size = Column(String(50), nullable=True)
     message = Column(Text, nullable=True)  # original inquiry text from the public capture form
     source = Column(String(100), default="website")
-    status = Column(SAEnum(LeadStatus), nullable=False, default=LeadStatus.new, index=True)
+    status = Column(String(20), nullable=False, default=LeadStatus.new.value, index=True)
 
-    assigned_to_id = Column(GUID(), ForeignKey("users.id"), nullable=True)
+    assigned_to_id = Column(GUID(), ForeignKey("users.id"), nullable=True, index=True)
     assigned_to = relationship("User", back_populates="assigned_leads", foreign_keys=[assigned_to_id])
 
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     notes = relationship("Note", back_populates="lead", cascade="all, delete-orphan", order_by="Note.created_at.desc()")
     activity = relationship("ActivityLog", back_populates="lead", cascade="all, delete-orphan", order_by="ActivityLog.created_at.desc()")
@@ -100,7 +125,7 @@ class Note(Base):
     lead_id = Column(GUID(), ForeignKey("leads.id"), nullable=False)
     author_id = Column(GUID(), ForeignKey("users.id"), nullable=False)
     content = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
     lead = relationship("Lead", back_populates="notes")
     author = relationship("User")
@@ -114,7 +139,26 @@ class ActivityLog(Base):
     actor_id = Column(GUID(), ForeignKey("users.id"), nullable=True)  # null for the public form itself
     action = Column(String(100), nullable=False)  # "created" | "status_changed" | "assigned" | "note_added"
     detail = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
     lead = relationship("Lead", back_populates="activity")
     actor = relationship("User")
+
+
+# Expression and DESC indexes (migration 0002). alembic/env.py skips these by
+# name in autogenerate/check; tests/test_migrations.py asserts them in pg_indexes.
+Index("ux_users_email_lower", func.lower(User.email), unique=True)
+Index("ix_leads_email_lower", func.lower(Lead.email))
+Index("ix_leads_created_at", Lead.created_at.desc())
+Index("ix_notes_lead_created", Note.lead_id, Note.created_at.desc())
+Index("ix_activity_log_lead_created", ActivityLog.lead_id, ActivityLog.created_at.desc())
+
+EXPRESSION_INDEX_NAMES = frozenset(
+    {
+        "ux_users_email_lower",
+        "ix_leads_email_lower",
+        "ix_leads_created_at",
+        "ix_notes_lead_created",
+        "ix_activity_log_lead_created",
+    }
+)

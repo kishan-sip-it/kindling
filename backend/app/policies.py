@@ -1,0 +1,86 @@
+"""policies.py: every permission rule of spec §5 as a pure function.
+
+Routes, services and bulk actions ask these; the UI mirrors them by reading
+`role` from /api/me. Arguments only need `id`/`role` (user),
+`assigned_to_id` (lead) and `author_id`/`created_at` (activity), so the
+rules are unit-tested without a database.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any, Mapping
+
+ADMIN = "admin"
+ACTIVITY_EDIT_WINDOW = timedelta(hours=24)
+
+
+def _same(a: object, b: object) -> bool:
+    return a is not None and b is not None and str(a) == str(b)
+
+
+def is_admin(user: Any) -> bool:
+    return getattr(user, "role", None) == ADMIN
+
+
+def edit_denial(user: Any, lead: Any) -> str | None:
+    """Why `user` may not edit fields, change the stage or log activity on
+    `lead`: "claim_first" (unassigned), "not_owner" (someone else's), or None."""
+    if is_admin(user):
+        return None
+    if lead.assigned_to_id is None:
+        return "claim_first"
+    if not _same(lead.assigned_to_id, user.id):
+        return "not_owner"
+    return None
+
+
+def can_edit_lead(user: Any, lead: Any) -> bool:
+    return edit_denial(user, lead) is None
+
+
+def can_assign(user: Any, lead: Any, target_id: str | None) -> bool:
+    """Admins assign to anyone or unassign (the target's validity is checked
+    separately). Members claim an unassigned lead for themselves, or
+    unassign a lead they own."""
+    if is_admin(user):
+        return True
+    owner = lead.assigned_to_id
+    if owner is None:
+        return _same(target_id, user.id)
+    if not _same(owner, user.id):
+        return False
+    return target_id is None or _same(target_id, user.id)
+
+
+def can_archive(user: Any) -> bool:
+    """Archive, restore and hard delete."""
+    return is_admin(user)
+
+
+def can_import(user: Any) -> bool:
+    return is_admin(user)
+
+
+def can_export(user: Any, settings: Mapping[str, Any]) -> bool:
+    return is_admin(user) or bool(settings.get("members_can_export"))
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+
+
+def activity_denial(user: Any, note: Any, now: datetime) -> str | None:
+    """Why `user` may not edit or delete activity `note`: "not_author",
+    "edit_window_passed" (author after 24 h), or None. Admins: any time."""
+    if is_admin(user):
+        return None
+    if not _same(note.author_id, user.id):
+        return "not_author"
+    if note.created_at is None or _aware(now) - _aware(note.created_at) > ACTIVITY_EDIT_WINDOW:
+        return "edit_window_passed"
+    return None
+
+
+def can_edit_activity(user: Any, note: Any, now: datetime) -> bool:
+    return activity_denial(user, note, now) is None

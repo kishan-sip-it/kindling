@@ -83,10 +83,11 @@ def test_member_can_update_status_and_add_note_on_own_lead(client, member_client
     )
     assert note_resp.status_code == 201
 
-    detail = member_client.get(f"/api/leads/{lead_id}")
-    assert len(detail.json()["notes"]) == 1
-    # Activity trail should now have: created, assigned, status_changed, note_added
-    assert len(detail.json()["activity"]) == 4
+    # v2: one merged timeline. The note is the entry itself (no separate
+    # note_added row), so: note, status_changed, assigned, created.
+    items = member_client.get(f"/api/leads/{lead_id}/timeline").json()["items"]
+    assert [i["type"] for i in items].count("activity") == 1
+    assert len(items) == 4
 
 
 def test_admin_can_update_any_lead_regardless_of_assignment(client, admin_client):

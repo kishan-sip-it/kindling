@@ -19,6 +19,8 @@ EXPRESSION_INDEXES = {
     "ix_activity_log_lead_created": "activity_log",
     "ix_leads_ws_created": "leads",
     "ix_audit_events_ws_created": "audit_events",
+    "ix_leads_ws_active": "leads",
+    "ix_notes_lead_occurred": "notes",
 }
 
 
@@ -155,6 +157,10 @@ def test_v1_inserts_still_work(migr_url):
         for table, key in zip(V1_TABLES, ("user", "lead", "note", "act"), strict=True):
             got = c.execute(text(f"select workspace_id from {table} where id = :i"), {"i": ids[key]}).scalar()
             assert got == MAIN_WORKSPACE_ID, table
+        # 0006 server defaults on v1-shaped rows.
+        kind, occurred = c.execute(text("select kind, occurred_at from notes where id = :note"), ids).one()
+        assert kind == "note" and occurred is not None
+        assert c.execute(text("select meta from activity_log where id = :act"), ids).scalar() == {}
 
 
 def test_main_workspace_cannot_be_deleted(migr_url):
@@ -227,3 +233,47 @@ def test_0004_user_defaults_for_v1_rows(migr_url):
     command.downgrade(cfg, "0003_workspaces")
     assert not {"rate_limits", "app_meta", "audit_events"} & set(inspect(eng).get_table_names())
     assert "token_version" not in {col["name"] for col in inspect(eng).get_columns("users")}
+
+
+def test_lead_fields_and_activities_backfill(migr_url):
+    """0005/0006 on production-shaped rows (spec §3.2): the response clock
+    starts at the human status change (10:00), never at the earlier note (09:30)."""
+    eng = fresh_db(migr_url)
+    ids = load_prod_shape(eng)
+    cfg = alembic_cfg(migr_url)
+    command.stamp(cfg, "0001_baseline")
+    command.upgrade(cfg, "head")
+
+    def utc(column, lead):
+        return c.execute(
+            text(f"select to_char({column} at time zone 'UTC', 'YYYY-MM-DD HH24:MI') from leads where id = :i"),
+            {"i": ids[lead]},
+        ).scalar()
+
+    with eng.connect() as c:
+        meta = c.execute(text("select meta from activity_log where id = :i"), {"i": ids["act_tom_status"]}).scalar()
+        assert meta == {"from": "new", "to": "contacted"}
+        assert c.execute(text("select meta from activity_log where id = :i"),
+                         {"i": ids["act_tom_note"]}).scalar() == {}
+        assert utc("first_response_at", "tom") == "2026-01-05 10:00"
+        assert utc("last_activity_at", "tom") == "2026-01-05 10:00"
+        assert utc("stage_changed_at", "tom") == "2026-01-05 10:00"
+        assert utc("first_response_at", "priya") is None
+        assert utc("last_activity_at", "priya") == "2026-01-06 11:00"
+        notes = c.execute(text("select kind, occurred_at = created_at, outcome, deleted_at from notes")).all()
+        assert notes and all(tuple(n) == ("note", True, None, None) for n in notes)
+        found = set(c.execute(text("select indexname from pg_indexes where schemaname='public'")).scalars())
+        assert {"ix_leads_ws_last_activity", "ix_leads_ws_active", "ix_notes_lead_occurred"} <= found
+        with pytest.raises(Exception, match="ck_leads_value_amount"):
+            with c.begin_nested():
+                c.execute(text("update leads set value_amount = -1"))
+        with pytest.raises(Exception, match="ck_notes_kind"):
+            with c.begin_nested():
+                c.execute(text("update notes set kind = 'fax'"))
+        c.rollback()
+
+    command.downgrade(cfg, "0004_auth_and_audit")
+    lead_cols = {col["name"] for col in inspect(eng).get_columns("leads")}
+    assert not {"value_amount", "first_response_at", "archived_at", "created_by_id"} & lead_cols
+    assert not {"kind", "occurred_at"} & {col["name"] for col in inspect(eng).get_columns("notes")}
+    assert "meta" not in {col["name"] for col in inspect(eng).get_columns("activity_log")}

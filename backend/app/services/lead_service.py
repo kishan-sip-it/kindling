@@ -1,45 +1,157 @@
 """
 services/lead_service.py
 --------------------------
-Lead business logic and permission rules. Routers only parse the request,
-call one of these functions and shape the response. Every query is scoped
-to the caller's workspace (app/scoping.py); each change commits once,
-together with its activity row.
+Lead business logic. Routers only parse the request, call one of these
+functions and shape the response. Every query is scoped to the caller's
+workspace (app/scoping.py); permission rules come from app/policies.py.
+Each change commits once, together with its activity row (spec §4.1).
 
-Permission rules (v1, refined by app/policies.py in K5):
-  - Admin: full access to every lead; can assign a lead to any active
-    person in the workspace.
-  - Member: can view every lead; can only change status or add notes on
-    leads assigned to them; can self-claim an unassigned lead.
+Hook points: on_assigned and on_status_changed are lists of callables that
+run inside the same transaction, before the commit:
+  on_assigned(db, ctx, lead, old_assignee_id)
+  on_status_changed(db, ctx, lead, old_status)
+K6 registers the in-app notifications on them.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List, Optional, Tuple
+import re
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any, Callable, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, false, func, or_, select
+from sqlalchemy.orm import Session, selectinload
 
+from app import policies
 from app.errors import AppError
-from app.models import MAIN_WORKSPACE_ID, Lead, LeadStatus, Note, User, UserRole
-from app.schemas import PublicLeadCreate
+from app.models import (
+    DEFAULT_TIMEZONE,
+    MAIN_WORKSPACE_ID,
+    OPEN_STATUSES,
+    Lead,
+    LeadStatus,
+    Note,
+    User,
+)
+from app.schemas.activities import ActivityCreate
+from app.schemas.leads import EDITABLE_FIELDS, LeadCreate, LeadFilters, LeadUpdate, PublicLeadCreate
 from app.scoping import get_or_404, scoped
-from app.services.activity_service import log_activity
+from app.services.activity_service import add_activity, denied, log_activity, touch
+from app.services.text import escape_like, normalize_email, phone_digits
+from app.workspace_settings import read_settings
 
 if TYPE_CHECKING:
     from app.deps import Ctx
+
+on_assigned: list[Callable[..., None]] = []
+on_status_changed: list[Callable[..., None]] = []
+
+MAX_DUPLICATES = 5
+MAX_RELATED = 5
+MIN_PHONE_DIGITS = 6  # shorter digit strings are too ambiguous to call a duplicate
+FREE_MAIL_DOMAINS = frozenset(
+    {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com",
+     "icloud.com", "me.com", "rediffmail.com", "aol.com", "proton.me", "protonmail.com"}
+)
+_PHONE_QUERY = re.compile(r"[\d\s+().-]+")
 
 
 class PermissionDenied(AppError):
     """A business-rule permission violation (HTTP 403)."""
 
-    def __init__(self, message: str):
-        super().__init__(403, "forbidden", message)
+    def __init__(self, message: str, code: str = "forbidden"):
+        super().__init__(403, code, message)
 
+
+# --- helpers ---------------------------------------------------------------
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _tz(ctx: "Ctx") -> ZoneInfo:
+    try:
+        return ZoneInfo(ctx.user.timezone or DEFAULT_TIMEZONE)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo(DEFAULT_TIMEZONE)
+
+
+def _day_start(d: date, tz: ZoneInfo) -> datetime:
+    return datetime.combine(d, time.min, tzinfo=tz)
+
+
+def _month_start(now: datetime, tz: ZoneInfo) -> datetime:
+    return _day_start(now.astimezone(tz).date().replace(day=1), tz)
+
+
+def _phone_expr():
+    return func.regexp_replace(func.coalesce(Lead.phone, ""), r"\D", "", "g")
+
+
+def _phone_match(digits: str) -> ColumnElement[bool]:
+    """Same digits, or the same last 10 digits (one number with and without
+    the country code: +91 98765 43210 and 098765 43210)."""
+    expr = _phone_expr()
+    if len(digits) >= 10:
+        return or_(expr == digits, func.right(expr, 10) == digits[-10:])
+    return expr == digits
+
+
+def _same_phone(digits: str, other: str) -> bool:
+    if len(digits) < MIN_PHONE_DIGITS:
+        return False
+    return other == digits or (len(digits) >= 10 and other[-10:] == digits[-10:])
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return f"{value:.2f}"
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    return value
+
+
+def _currency_for(ctx: "Ctx", value_amount: Optional[Decimal]) -> Optional[str]:
+    """The workspace currency, stamped whenever a value is written (spec §3.2 0005)."""
+    return read_settings(ctx.workspace)["currency"] if value_amount is not None else None
+
+
+def _deny_edit(ctx: "Ctx", lead: Lead) -> None:
+    denial = policies.edit_denial(ctx.user, lead)
+    if denial:
+        raise denied(denial)
+
+
+def _require_archive_right(ctx: "Ctx") -> None:
+    if not policies.can_archive(ctx.user):
+        raise PermissionDenied("Only an admin can archive, restore or delete leads.", "admin_only")
+
+
+def _active_member(db: Session, ctx: "Ctx", user_id: object, field: str) -> User:
+    target = db.scalars(scoped(db, User, ctx).where(User.id == str(user_id))).one_or_none()
+    if target is None or not target.is_active:
+        raise AppError(422, "invalid_assignee", "Choose an active person in this workspace.", field)
+    return target
+
+
+def _has_open_task() -> ColumnElement[bool]:
+    """Whether a lead has an open task. Tasks arrive in K6; until then no lead has one."""
+    return false()
+
+
+def _open_task_count(db: Session, ctx: "Ctx", lead: Lead) -> int:
+    """Open tasks on the lead (K6 adds the tasks table)."""
+    return 0
+
+
+# --- public form (legacy v1 endpoint) -----------------------------------------
 
 def create_public_lead(db: Session, data: PublicLeadCreate) -> Lead:
     """The legacy v1 public endpoint always writes into workspace main
     (per-workspace forms come with form keys)."""
+    now = _now()
     lead = Lead(
         workspace_id=MAIN_WORKSPACE_ID,
         name=data.name,
@@ -50,6 +162,10 @@ def create_public_lead(db: Session, data: PublicLeadCreate) -> Lead:
         message=data.message,
         source="website",
         status=LeadStatus.new.value,
+        stage_changed_at=now,
+        last_activity_at=now,
+        created_at=now,
+        updated_at=now,
     )
     db.add(lead)
     db.flush()
@@ -59,88 +175,357 @@ def create_public_lead(db: Session, data: PublicLeadCreate) -> Lead:
     return lead
 
 
+# --- list --------------------------------------------------------------------
+
+def _view_clause(view: str, ctx: "Ctx", now: datetime) -> ColumnElement[bool]:
+    is_open = Lead.status.in_(OPEN_STATUSES)
+    if view == "waiting":
+        # Claimed, but nobody has called, emailed or moved it yet.
+        return and_(is_open, Lead.assigned_to_id.is_not(None), Lead.first_response_at.is_(None))
+    if view == "stale":
+        stale_days = read_settings(ctx.workspace)["stale_days"]
+        last_touch = func.coalesce(Lead.last_activity_at, Lead.created_at)
+        return and_(is_open, last_touch < now - timedelta(days=stale_days))
+    if view == "no_next_step":
+        return and_(is_open, ~_has_open_task())
+    if view == "won_this_month":
+        return and_(Lead.status == LeadStatus.won.value, Lead.stage_changed_at >= _month_start(now, _tz(ctx)))
+    raise ValueError(view)
+
+
+def _filters(f: LeadFilters, ctx: "Ctx", now: datetime) -> list[ColumnElement[bool]]:
+    tz = _tz(ctx)
+    where: list[ColumnElement[bool]] = []
+    if f.archived == "0":
+        where.append(Lead.archived_at.is_(None))
+    elif f.archived == "only":
+        where.append(Lead.archived_at.is_not(None))
+    if f.status:
+        where.append(Lead.status.in_([LeadStatus(s).value for s in f.status]))
+    if f.owner == "me":
+        where.append(Lead.assigned_to_id == ctx.user.id)
+    elif f.owner == "none":
+        where.append(Lead.assigned_to_id.is_(None))
+    elif f.owner:
+        where.append(Lead.assigned_to_id == f.owner)
+    if f.assigned_to_id:
+        where.append(Lead.assigned_to_id == str(f.assigned_to_id))
+    if f.source:
+        where.append(Lead.source == f.source)
+    text = f.text
+    if text:
+        pattern = f"%{escape_like(text)}%"
+        matches = [col.ilike(pattern, escape="\\") for col in (Lead.name, Lead.email, Lead.company)]
+        digits = phone_digits(text)
+        if len(digits) >= 3 and _PHONE_QUERY.fullmatch(text):
+            matches.append(_phone_expr().like(f"%{digits}%"))
+        where.append(or_(*matches))
+    if f.value_min is not None:
+        where.append(Lead.value_amount >= f.value_min)
+    if f.value_max is not None:
+        where.append(Lead.value_amount <= f.value_max)
+    if f.created_from:
+        where.append(Lead.created_at >= _day_start(f.created_from, tz))
+    if f.created_to:
+        where.append(Lead.created_at < _day_start(f.created_to + timedelta(days=1), tz))
+    if f.close_before:
+        where.append(Lead.expected_close_date <= f.close_before)
+    if f.view:
+        where.append(_view_clause(f.view, ctx, now))
+    # f.tag is applied once tags exist (K10).
+    return where
+
+
+def _order(sort: str) -> list[Any]:
+    last_touch = func.coalesce(Lead.last_activity_at, Lead.created_at)
+    orders = {
+        "created_at": [Lead.created_at.asc()],
+        "-created_at": [Lead.created_at.desc()],
+        "value": [Lead.value_amount.asc().nulls_last()],
+        "-value": [Lead.value_amount.desc().nulls_last()],
+        "last_activity_at": [last_touch.asc()],
+        "-last_activity_at": [last_touch.desc()],
+        # Ordered by the next open task's due date once tasks exist (K6).
+        "next_due": [Lead.created_at.desc()],
+        "name": [func.lower(Lead.name).asc()],
+    }
+    return [*orders[sort], Lead.id.asc()]  # id keeps pages stable
+
+
+def lead_counts(db: Session, ctx: "Ctx", now: Optional[datetime] = None) -> dict[str, int]:
+    """Quick-view counts for the caller, in one query. Each equals the total
+    of the list filter behind it (every number is a door):
+      mine owner=me · unassigned owner=none · open status=new,contacted,qualified
+      waiting / stale / no_next_step / won_this_month view=… · archived archived=only
+    """
+    now = now or _now()
+    live = Lead.archived_at.is_(None)
+    clauses = {
+        "mine": Lead.assigned_to_id == ctx.user.id,
+        "unassigned": Lead.assigned_to_id.is_(None),
+        "open": Lead.status.in_(OPEN_STATUSES),
+        "waiting": _view_clause("waiting", ctx, now),
+        "stale": _view_clause("stale", ctx, now),
+        "no_next_step": _view_clause("no_next_step", ctx, now),
+        "won_this_month": _view_clause("won_this_month", ctx, now),
+    }
+    columns = [func.count().filter(and_(live, clause)).label(name) for name, clause in clauses.items()]
+    columns.append(func.count().filter(Lead.archived_at.is_not(None)).label("archived"))
+    row = db.execute(select(*columns).select_from(Lead).where(Lead.workspace_id == ctx.workspace_id)).one()
+    return {name: int(value or 0) for name, value in row._mapping.items()}
+
+
 def list_leads(
-    db: Session,
-    ctx: "Ctx",
-    status_filter: Optional[LeadStatus] = None,
-    assigned_to_id: Optional[object] = None,
-    search: Optional[str] = None,
-    page: int = 1,
-    page_size: int = 20,
-) -> Tuple[List[Lead], int]:
-    query = scoped(db, Lead, ctx)
-    if status_filter:
-        query = query.where(Lead.status == LeadStatus(status_filter).value)
-    if assigned_to_id:
-        query = query.where(Lead.assigned_to_id == str(assigned_to_id))
-    if search:
-        like = f"%{search}%"
-        query = query.where(or_(Lead.name.ilike(like), Lead.email.ilike(like), Lead.company.ilike(like)))
-
-    total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+    db: Session, ctx: "Ctx", f: LeadFilters, page: int = 1, page_size: int = 50
+) -> tuple[list[Lead], int, dict[str, int]]:
+    now = _now()
+    query = scoped(db, Lead, ctx).where(*_filters(f, ctx, now))
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
     items = db.scalars(
-        query.order_by(Lead.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+        query.options(selectinload(Lead.assigned_to))
+        .order_by(*_order(f.sort))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     ).all()
-    return list(items), int(total or 0)
+    return list(items), int(total or 0), lead_counts(db, ctx, now)
 
+
+# --- single lead -----------------------------------------------------------------
 
 def get_lead(db: Session, ctx: "Ctx", lead_id: object) -> Lead:
     return get_or_404(db, Lead, lead_id, ctx, "lead_not_found")
 
 
-def _can_modify(lead: Lead, actor: User) -> bool:
-    if actor.role == UserRole.admin.value:
-        return True
-    return lead.assigned_to_id == actor.id
+def find_duplicates(
+    db: Session,
+    ctx: "Ctx",
+    email: Optional[str],
+    phone: Optional[str],
+    exclude_id: Optional[object] = None,
+) -> list[Lead]:
+    """Leads with the same email (case-insensitive, trimmed) or the same phone digits."""
+    matches = []
+    email = normalize_email(email or "")
+    if email:
+        matches.append(func.lower(Lead.email) == email)
+    digits = phone_digits(phone)
+    if len(digits) >= MIN_PHONE_DIGITS:
+        matches.append(_phone_match(digits))
+    if not matches:
+        return []
+    query = scoped(db, Lead, ctx).where(or_(*matches))
+    if exclude_id is not None:
+        query = query.where(Lead.id != str(exclude_id))
+    return list(db.scalars(query.order_by(Lead.created_at.desc(), Lead.id).limit(MAX_DUPLICATES)))
 
 
-def update_status(db: Session, ctx: "Ctx", lead: Lead, new_status: LeadStatus) -> Lead:
-    if not _can_modify(lead, ctx.user):
-        raise PermissionDenied("You can only update leads assigned to you.")
+def create_lead(db: Session, ctx: "Ctx", data: LeadCreate) -> tuple[Lead, list[Lead]]:
+    """Members become the owner; an admin may pick one. Source defaults to
+    manual. Returns the lead and the leads it may duplicate."""
+    owner: Optional[User] = None
+    if not ctx.is_admin:
+        owner = ctx.user
+    elif data.assignee_id is not None:
+        owner = _active_member(db, ctx, data.assignee_id, "assignee_id")
 
-    old_status = lead.status
-    lead.status = LeadStatus(new_status).value
-    log_activity(
-        db, lead=lead, action="status_changed",
-        detail=f"{LeadStatus(old_status).value} → {LeadStatus(new_status).value}", actor_id=ctx.user.id,
+    duplicates = find_duplicates(db, ctx, data.email, data.phone)
+    now = _now()
+    lead = Lead(
+        workspace_id=ctx.workspace_id,
+        name=data.name,
+        email=data.email,
+        phone=data.phone,
+        company=data.company,
+        company_size=data.company_size,
+        message=data.message,
+        source=data.source,
+        status=LeadStatus.new.value,
+        assigned_to_id=owner.id if owner else None,
+        created_by_id=ctx.user.id,
+        value_amount=data.value_amount,
+        currency=_currency_for(ctx, data.value_amount),
+        expected_close_date=data.expected_close_date,
+        stage_changed_at=now,
+        last_activity_at=now,
+        created_at=now,
+        updated_at=now,
     )
+    db.add(lead)
+    db.flush()
+    log_activity(db, lead=lead, action="created", actor_id=ctx.user.id, detail="Added by hand",
+                 meta={"source": data.source})
+    if owner is not None:
+        for hook in on_assigned:
+            hook(db, ctx, lead, None)
+    db.commit()
+    db.refresh(lead)
+    return lead, duplicates
+
+
+def update_lead(db: Session, ctx: "Ctx", lead_id: object, data: LeadUpdate) -> Lead:
+    """Change the fields sent; one `updated` row with meta.changes = {field: [old, new]}."""
+    lead = get_lead(db, ctx, lead_id)
+    _deny_edit(ctx, lead)
+    changes: dict[str, list[Any]] = {}
+    for field in EDITABLE_FIELDS:
+        if field not in data.model_fields_set:
+            continue
+        old, new = getattr(lead, field), getattr(data, field)
+        if old == new:
+            continue
+        changes[field] = [_jsonable(old), _jsonable(new)]
+        setattr(lead, field, new)
+    if not changes:
+        return lead
+    if "value_amount" in changes:
+        lead.currency = _currency_for(ctx, lead.value_amount)
+    lead.updated_at = _now()
+    log_activity(db, lead=lead, action="updated", actor_id=ctx.user.id, meta={"changes": changes})
     db.commit()
     db.refresh(lead)
     return lead
 
 
-def assign_lead(db: Session, ctx: "Ctx", lead: Lead, target_user_id: Optional[object]) -> Lead:
-    actor = ctx.user
-    if actor.role != UserRole.admin.value:
-        # Members may only self-claim a currently-unassigned lead.
-        if lead.assigned_to_id is not None:
-            raise PermissionDenied("This lead is already assigned — only an admin can reassign it.")
-        if str(target_user_id) != str(actor.id):
-            raise PermissionDenied("Members can only assign leads to themselves.")
+def change_status(
+    db: Session, ctx: "Ctx", lead_id: object, status: object, lost_reason: Optional[str]
+) -> tuple[Lead, int]:
+    """Move a lead to another stage. Lost needs a reason; the same stage is a
+    no-op; a human stage move starts the response clock if it has not
+    started. Returns the lead and its open task count ("Close N open tasks?")."""
+    lead = get_lead(db, ctx, lead_id)
+    _deny_edit(ctx, lead)
+    new = LeadStatus(status).value
+    old = lead.status
+    if new == old:
+        return lead, _open_task_count(db, ctx, lead)
 
-    if target_user_id is not None:
-        target = db.scalars(scoped(db, User, ctx).where(User.id == str(target_user_id))).one_or_none()
-        if target is None or not target.is_active:
-            raise AppError(422, "invalid_assignee", "Choose an active person in this workspace.", "assigned_to_id")
+    meta: dict[str, Any] = {"from": old, "to": new}
+    reason = (lost_reason or "").strip()
+    lost = new == LeadStatus.lost.value
+    if lost:
+        if not reason:
+            raise AppError(422, "lost_reason_required", "Pick a reason before marking this lead as lost.",
+                           "lost_reason")
+        meta["reason"] = reason
 
-    lead.assigned_to_id = target_user_id
-    log_activity(
-        db, lead=lead, action="assigned",
-        detail=f"Assigned to {target_user_id}" if target_user_id else "Unassigned",
-        actor_id=actor.id,
-    )
+    now = _now()
+    lead.status = new
+    lead.stage_changed_at = now
+    lead.lost_reason = reason if lost else None
+    touch(lead, now, response=True)
+    log_activity(db, lead=lead, action="lost" if lost else "status_changed", actor_id=ctx.user.id,
+                 detail=f"{old} → {new}", meta=meta)
+    for hook in on_status_changed:
+        hook(db, ctx, lead, old)
+    db.commit()
+    db.refresh(lead)
+    return lead, _open_task_count(db, ctx, lead)
+
+
+def assign(db: Session, ctx: "Ctx", lead_id: object, assignee_id: Optional[object]) -> Lead:
+    """Admins assign to any active person or unassign; members claim an
+    unassigned lead or unassign themselves (policies.can_assign)."""
+    lead = get_lead(db, ctx, lead_id)
+    target_id = str(assignee_id) if assignee_id is not None else None
+    if not policies.can_assign(ctx.user, lead, target_id):
+        if lead.assigned_to_id is None:
+            raise PermissionDenied("You can claim this lead for yourself. Only an admin can assign it to someone else.")
+        raise PermissionDenied("This lead belongs to someone else. Only an admin can reassign it.")
+    target = _active_member(db, ctx, target_id, "assignee_id") if target_id else None
+
+    old = lead.assigned_to_id
+    if (str(old) if old else None) == target_id:
+        return lead
+    lead.assigned_to_id = target.id if target else None
+    lead.updated_at = _now()
+    if target:
+        log_activity(db, lead=lead, action="assigned", actor_id=ctx.user.id,
+                     detail=f"Assigned to {target.full_name}",
+                     meta={"to_id": str(target.id), "to_name": target.full_name})
+    else:
+        log_activity(db, lead=lead, action="unassigned", actor_id=ctx.user.id, detail="Unassigned",
+                     meta={"to_id": None, "to_name": None})
+    for hook in on_assigned:
+        hook(db, ctx, lead, old)
     db.commit()
     db.refresh(lead)
     return lead
 
 
-def add_note(db: Session, ctx: "Ctx", lead: Lead, content: str) -> Note:
-    if not _can_modify(lead, ctx.user):
-        raise PermissionDenied("You can only add notes to leads assigned to you.")
+def archive(db: Session, ctx: "Ctx", lead_id: object) -> Lead:
+    _require_archive_right(ctx)
+    lead = get_lead(db, ctx, lead_id)
+    if lead.archived_at is None:
+        lead.archived_at = _now()
+        log_activity(db, lead=lead, action="archived", actor_id=ctx.user.id)
+        db.commit()
+        db.refresh(lead)
+    return lead
 
-    note = Note(workspace_id=lead.workspace_id, lead_id=lead.id, author_id=ctx.user.id, content=content)
-    db.add(note)
-    log_activity(db, lead=lead, action="note_added", detail=content[:120], actor_id=ctx.user.id)
+
+def restore(db: Session, ctx: "Ctx", lead_id: object) -> Lead:
+    _require_archive_right(ctx)
+    lead = get_lead(db, ctx, lead_id)
+    if lead.archived_at is not None:
+        lead.archived_at = None
+        log_activity(db, lead=lead, action="restored", actor_id=ctx.user.id)
+        db.commit()
+        db.refresh(lead)
+    return lead
+
+
+def hard_delete(db: Session, ctx: "Ctx", lead_id: object) -> None:
+    """Admins only, and only archived leads (archive first, then delete)."""
+    _require_archive_right(ctx)
+    lead = get_lead(db, ctx, lead_id)
+    if lead.archived_at is None:
+        raise AppError(409, "not_archived", "Archive this lead before deleting it.")
+    db.delete(lead)  # its notes and activity rows go with it (ORM cascade)
     db.commit()
-    db.refresh(note)
-    return note
+
+
+def related(db: Session, ctx: "Ctx", lead_id: object) -> list[dict[str, Any]]:
+    """Up to 5 other leads in the workspace: possible duplicates (same email
+    or phone) first, then the same company, then the same email domain
+    (free-mail domains such as gmail.com never count)."""
+    lead = get_lead(db, ctx, lead_id)
+    email = normalize_email(lead.email or "")
+    domain = email.rpartition("@")[2] if "@" in email else ""
+    company = (lead.company or "").strip().lower()
+    digits = phone_digits(lead.phone)
+
+    matches = [func.lower(Lead.email) == email] if email else []
+    if len(digits) >= MIN_PHONE_DIGITS:
+        matches.append(_phone_match(digits))
+    if company:
+        matches.append(func.lower(func.trim(Lead.company)) == company)
+    if domain and domain not in FREE_MAIL_DOMAINS:
+        matches.append(func.lower(Lead.email).like(f"%@{escape_like(domain)}", escape="\\"))
+    if not matches:
+        return []
+
+    candidates = db.scalars(
+        scoped(db, Lead, ctx)
+        .where(Lead.id != str(lead.id), or_(*matches))
+        .order_by(Lead.created_at.desc(), Lead.id)
+        .limit(50)
+    ).all()
+
+    def reason(other: Lead) -> str:
+        if (email and normalize_email(other.email or "") == email) or _same_phone(digits, phone_digits(other.phone)):
+            return "duplicate"
+        if company and (other.company or "").strip().lower() == company:
+            return "same_company"
+        return "same_domain"
+
+    rank = {"duplicate": 0, "same_company": 1, "same_domain": 2}
+    found = sorted(((reason(o), o) for o in candidates), key=lambda pair: rank[pair[0]])
+    return [
+        {"id": o.id, "name": o.name, "company": o.company, "status": o.status, "reason": r}
+        for r, o in found[:MAX_RELATED]
+    ]
+
+
+def add_note(db: Session, ctx: "Ctx", lead_id: object, content: str) -> Note:
+    """v1 POST /notes: an activity of kind note."""
+    return add_activity(db, ctx, lead_id, ActivityCreate(kind="note", content=content))

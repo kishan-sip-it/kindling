@@ -23,10 +23,12 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     TypeDecorator,
@@ -82,6 +84,13 @@ class LeadStatus(str, enum.Enum):
 
 USER_ROLES = tuple(r.value for r in UserRole)
 LEAD_STATUSES = tuple(s.value for s in LeadStatus)
+OPEN_STATUSES = ("new", "contacted", "qualified")
+
+# Schema-validated only (v1 rows may hold other text), spec §3.2 0005.
+LEAD_SOURCES = ("website", "manual", "import", "referral", "event", "other")
+# Activity kinds (CHECK in migration 0006) and outcomes (schema-validated).
+ACTIVITY_KINDS = ("note", "call", "email", "meeting", "whatsapp")
+ACTIVITY_OUTCOMES = ("connected", "no_answer", "left_voicemail", "replied", "meeting_booked")
 
 
 def _in_check(column: str, values: tuple[str, ...]) -> str:
@@ -143,7 +152,10 @@ class User(Base):
 
 class Lead(Base):
     __tablename__ = "leads"
-    __table_args__ = (CheckConstraint(_in_check("status", LEAD_STATUSES), name="ck_leads_status"),)
+    __table_args__ = (
+        CheckConstraint(_in_check("status", LEAD_STATUSES), name="ck_leads_status"),
+        CheckConstraint("value_amount >= 0", name="ck_leads_value_amount"),
+    )
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
     workspace_id = workspace_fk()
@@ -162,12 +174,33 @@ class Lead(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
+    # Migration 0005: deal fields, stage clock, response clock, attribution, archive.
+    value_amount = Column(Numeric(12, 2), nullable=True)
+    currency = Column(CHAR(3), nullable=True)  # stamped from the workspace setting with value_amount
+    expected_close_date = Column(Date, nullable=True)
+    lost_reason = Column(String(120), nullable=True)
+    stage_changed_at = Column(DateTime(timezone=True), nullable=True)
+    last_activity_at = Column(DateTime(timezone=True), nullable=True)
+    first_response_at = Column(DateTime(timezone=True), nullable=True)
+    utm_source = Column(String(100), nullable=True)
+    utm_medium = Column(String(100), nullable=True)
+    utm_campaign = Column(String(100), nullable=True)
+    referrer = Column(String(500), nullable=True)
+    landing_path = Column(String(300), nullable=True)
+    archived_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_id = Column(GUID(), ForeignKey("users.id", name="fk_leads_created_by_id"), nullable=True)
+    created_by = relationship("User", foreign_keys=[created_by_id])
+
     notes = relationship("Note", back_populates="lead", cascade="all, delete-orphan", order_by="Note.created_at.desc()")
     activity = relationship("ActivityLog", back_populates="lead", cascade="all, delete-orphan", order_by="ActivityLog.created_at.desc()")
 
 
 class Note(Base):
+    """A human timeline entry ("activity"): a note, call, email, meeting or
+    WhatsApp, with an optional outcome. v1 notes are kind "note"."""
+
     __tablename__ = "notes"
+    __table_args__ = (CheckConstraint(_in_check("kind", ACTIVITY_KINDS), name="ck_notes_kind"),)
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
     workspace_id = workspace_fk()
@@ -175,6 +208,13 @@ class Note(Base):
     author_id = Column(GUID(), ForeignKey("users.id"), nullable=False)
     content = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    # Migration 0006. Server defaults keep v1 note inserts valid during cutover (spec §3.1).
+    kind = Column(String(16), nullable=False, default="note", server_default="note")
+    outcome = Column(String(32), nullable=True)
+    occurred_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+    edited_at = Column(DateTime(timezone=True), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)  # soft delete; hidden from the timeline
 
     lead = relationship("Lead", back_populates="notes")
     author = relationship("User")
@@ -187,9 +227,13 @@ class ActivityLog(Base):
     workspace_id = workspace_fk()
     lead_id = Column(GUID(), ForeignKey("leads.id"), nullable=False)
     actor_id = Column(GUID(), ForeignKey("users.id"), nullable=True)  # null for the public form itself
-    action = Column(String(100), nullable=False)  # "created" | "status_changed" | "assigned" | "note_added"
+    # created | status_changed | lost | assigned | unassigned | updated | archived |
+    # restored | imported | task_completed; v1 also wrote note_added.
+    action = Column(String(100), nullable=False)
     detail = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+    # Migration 0006: structured details, e.g. {"from": "new", "to": "contacted"}.
+    meta = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
 
     lead = relationship("Lead", back_populates="activity")
     actor = relationship("User")
@@ -245,6 +289,11 @@ Index("ix_users_workspace_id", User.workspace_id)
 # Migration 0004 (DESC, so skipped by alembic check like the ones above).
 Index("ix_audit_events_ws_created", AuditEvent.workspace_id, AuditEvent.created_at.desc())
 
+# Migrations 0005 and 0006.
+Index("ix_leads_ws_last_activity", Lead.workspace_id, Lead.last_activity_at)
+Index("ix_leads_ws_active", Lead.workspace_id, postgresql_where=Lead.archived_at.is_(None))
+Index("ix_notes_lead_occurred", Note.lead_id, Note.occurred_at.desc())
+
 EXPRESSION_INDEX_NAMES = frozenset(
     {
         "ux_users_email_lower",
@@ -254,5 +303,7 @@ EXPRESSION_INDEX_NAMES = frozenset(
         "ix_activity_log_lead_created",
         "ix_leads_ws_created",
         "ix_audit_events_ws_created",
+        "ix_leads_ws_active",  # partial index
+        "ix_notes_lead_occurred",
     }
 )

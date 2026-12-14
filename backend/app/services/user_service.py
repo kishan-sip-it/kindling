@@ -19,13 +19,10 @@ from app.models import User, UserRole, Workspace
 from app.schemas import UserCreate
 from app.scoping import get_or_404, scoped
 from app.security.passwords import PASSWORD_MESSAGES, hash_password, password_problem, verify_password
+from app.services.text import normalize_email
 
 if TYPE_CHECKING:
     from app.deps import Ctx
-
-
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
 
 
 def email_taken(db: Session, email: str) -> bool:

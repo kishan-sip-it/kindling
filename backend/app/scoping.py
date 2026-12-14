@@ -28,6 +28,7 @@ M = TypeVar("M")
 _NOT_FOUND_MESSAGES = {
     "lead_not_found": "This lead does not exist or was removed.",
     "user_not_found": "This person is not in your workspace.",
+    "activity_not_found": "This entry does not exist or was deleted.",
 }
 
 

@@ -22,6 +22,8 @@ from app.routers import (  # noqa: E402
     activities,
     audit,
     auth,
+    cron,
+    demo,
     leads,
     me,
     notifications,
@@ -110,6 +112,8 @@ def create_app() -> FastAPI:
 
     app.include_router(public.router)
     app.include_router(auth.router)
+    app.include_router(demo.router)
+    app.include_router(cron.router)
     app.include_router(me.router)
     app.include_router(users.router)
     app.include_router(leads.router)

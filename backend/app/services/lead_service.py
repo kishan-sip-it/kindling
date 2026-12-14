@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session, selectinload
 
 from app import policies, timeutil
+from app.deps import enforce_sandbox_cap
 from app.errors import AppError
 from app.models import (
     DEFAULT_TIMEZONE,
@@ -45,6 +46,7 @@ from app.schemas.activities import ActivityCreate
 from app.schemas.leads import EDITABLE_FIELDS, LeadCreate, LeadFilters, LeadUpdate, PublicLeadIn
 from app.scoping import get_or_404, scoped
 from app.services.activity_service import add_activity, denied, log_activity, touch
+from app.services.demo_seed import SANDBOX_CAPS
 from app.services.text import escape_like, normalize_email, phone_digits
 from app.workspace_settings import read_settings
 
@@ -55,7 +57,7 @@ on_assigned: list[Callable[..., None]] = []
 on_status_changed: list[Callable[..., None]] = []
 on_public_lead: list[Callable[..., None]] = []
 
-SANDBOX_LEAD_CAP = 500
+SANDBOX_LEAD_CAP = SANDBOX_CAPS["leads"]
 
 MAX_DUPLICATES = 5
 MAX_RELATED = 5
@@ -388,6 +390,11 @@ def find_duplicates(
     return list(db.scalars(query.order_by(Lead.created_at.desc(), Lead.id).limit(MAX_DUPLICATES)))
 
 
+def _lead_total(db: Session, ctx: "Ctx") -> int:
+    """Every lead row of the workspace, archived ones included (the sandbox cap)."""
+    return int(db.scalar(scoped(db, Lead, ctx).with_only_columns(func.count())) or 0)
+
+
 def create_lead(db: Session, ctx: "Ctx", data: LeadCreate) -> tuple[Lead, list[Lead]]:
     """Members become the owner; an admin may pick one. Source defaults to
     manual. Returns the lead and the leads it may duplicate."""
@@ -396,6 +403,8 @@ def create_lead(db: Session, ctx: "Ctx", data: LeadCreate) -> tuple[Lead, list[L
         owner = ctx.user
     elif data.assignee_id is not None:
         owner = _active_member(db, ctx, data.assignee_id, "assignee_id")
+    if ctx.workspace.is_demo:
+        enforce_sandbox_cap(ctx, "leads", _lead_total(db, ctx))
 
     duplicates = find_duplicates(db, ctx, data.email, data.phone)
     now = _now()

@@ -17,12 +17,13 @@ import hmac
 import math
 from datetime import datetime, timedelta
 
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.config import get_settings
 from app.errors import AppError
+from app.models import RateLimit
 
 MAX_KEY_LENGTH = 200
 
@@ -87,3 +88,9 @@ def enforce(db: Session, key: str, limit: int, window_s: int, now: datetime) -> 
             f"Too many tries. Wait {minutes} minute{'s' if minutes != 1 else ''} and try again.",
             headers={"Retry-After": str(retry_after)},
         )
+
+
+def prune(db: Session, before: datetime) -> int:
+    """Delete counters whose window started before `before` (daily cron). Never commits."""
+    result = db.execute(delete(RateLimit).where(RateLimit.window_start < before))
+    return int(result.rowcount or 0)

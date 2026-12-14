@@ -159,6 +159,16 @@ def get_workspace_by_slug(db: Session, slug: str) -> Optional[Workspace]:
     return db.scalars(select(Workspace).where(Workspace.slug == slug)).one_or_none()
 
 
+def active_users_admins_first(db: Session, workspace: Workspace) -> list[User]:
+    """For app.cli seed-sample: the workspace's active people, admins first."""
+    # Scoped by the workspace given on the command line (no request context).
+    return list(db.scalars(
+        select(User)
+        .where(User.workspace_id == workspace.id, User.is_active.is_(True))
+        .order_by(User.role != UserRole.admin.value, User.created_at, User.id)
+    ))
+
+
 # --- Team admin (spec §4.2 Team, §5) ---------------------------------------
 
 DEMO_EMAIL_DOMAIN = "sandbox.invalid"
@@ -255,6 +265,10 @@ def invite(db: Session, ctx: "Ctx", full_name: str, email: str, role: str) -> tu
         raise AppError(422, "name_required", "Enter a name.", "full_name")
     demo = bool(ctx.workspace.is_demo)
     if demo:
+        from app.deps import enforce_sandbox_cap  # lazy: app.deps imports this module
+
+        total = db.scalar(scoped(db, User, ctx).with_only_columns(func.count())) or 0
+        enforce_sandbox_cap(ctx, "users", int(total))
         stored_email = demo_email()
     else:
         stored_email = normalize_email(email)

@@ -21,6 +21,7 @@ from app.database import get_db
 from app.errors import AppError
 from app.models import User, UserRole, Workspace
 from app.security.sessions import RENEW_BELOW, cookie_name, decode_token, set_session_cookie
+from app.services.demo_seed import SANDBOX_CAPS
 from app.services.user_service import get_session_user
 
 CSRF_HEADER = "X-Kindling"
@@ -107,3 +108,16 @@ def require_admin(ctx: Ctx = Depends(get_ctx)) -> Ctx:
     if not ctx.is_admin:
         raise AppError(403, "admin_only", "Only an admin can do this.")
     return ctx
+
+
+_CAP_LABELS = {"leads": "leads", "users": "users", "import_rows": "imported rows"}
+
+
+def enforce_sandbox_cap(ctx: Ctx, kind: str, current: int) -> None:
+    """In a demo workspace, refuse to add one more `kind` when `current`
+    already reaches its cap (spec §6.3). Real workspaces have no cap."""
+    if not ctx.workspace.is_demo:
+        return
+    cap = SANDBOX_CAPS[kind]
+    if current >= cap:
+        raise AppError(409, "demo_limit", f"The demo is limited to {cap} {_CAP_LABELS.get(kind, kind)}.")

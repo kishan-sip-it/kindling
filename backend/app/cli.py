@@ -9,6 +9,10 @@
       (spec §6.2.10). Refuses when the `main` workspace has any user or lead,
       so it can never mark a database that holds real data.
 
+  seed-sample --workspace SLUG
+      Adds the demo sample data (40 leads, 25 tasks, timeline) to a workspace,
+      for its active people (admins first). Refuses when APP_ENV=production.
+
 The database is the one in DATABASE_URL, exactly as for the API.
 """
 
@@ -76,6 +80,28 @@ def _mark_db(db: Session, args: argparse.Namespace) -> int:
     return 0
 
 
+def _seed_sample(db: Session, args: argparse.Namespace) -> int:
+    from app import timeutil
+    from app.config import Settings
+    from app.services import demo_seed, user_service
+
+    if Settings.load().app_env == "production":
+        print("Refusing: seed-sample never runs with APP_ENV=production.", file=sys.stderr)
+        return 1
+    workspace = user_service.get_workspace_by_slug(db, args.workspace)
+    if workspace is None:
+        print(f"No workspace with slug {args.workspace!r}.", file=sys.stderr)
+        return 1
+    users = user_service.active_users_admins_first(db, workspace)
+    if not users:
+        print("The workspace has no active people to own the sample data.", file=sys.stderr)
+        return 1
+    demo_seed.seed(db, workspace, users, timeutil.utcnow())
+    db.commit()
+    print(f"Seeded sample data into workspace {workspace.slug}.")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Kindling owner commands.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -90,6 +116,10 @@ def _parser() -> argparse.ArgumentParser:
     mark = sub.add_parser("mark-db", help="Mark this database for the wrong-database guard.")
     mark.add_argument("--env", required=True, choices=["preview"])
     mark.set_defaults(handler=_mark_db)
+
+    sample = sub.add_parser("seed-sample", help="Add the demo sample data to a workspace (never in production).")
+    sample.add_argument("--workspace", required=True, help="Workspace slug.")
+    sample.set_defaults(handler=_seed_sample)
     return parser
 
 

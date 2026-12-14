@@ -20,7 +20,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Iterable, Optional
 
-from sqlalchemy import and_, exists, func, select, update
+from sqlalchemy import and_, delete, exists, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Lead, Notification, Task, User, UserRole, Workspace
@@ -166,3 +166,11 @@ def mark_read(db: Session, ctx: "Ctx", now: datetime, ids: Iterable[Any] = (), a
             synchronize_session=False))
         db.commit()
     return unread_count(db, ctx)
+
+
+def prune_old(db: Session, before: datetime) -> int:
+    """Delete notifications created before `before`, in every workspace
+    (daily cron, spec §4.2). Never commits."""
+    # Unscoped on purpose: housekeeping across all workspaces, no session.
+    result = db.execute(delete(Notification).where(Notification.created_at < before))
+    return int(result.rowcount or 0)

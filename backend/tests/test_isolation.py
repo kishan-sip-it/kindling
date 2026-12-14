@@ -1,0 +1,76 @@
+"""Workspace isolation (spec §6.3, §10): a sandbox session never reaches a
+`main` row. Id routes answer 404; list routes contain no main ids.
+
+Later tasks append their routes to ISOLATION_ROUTES (bulk, export, reports,
+calendar) and LIST_ROUTES."""
+
+from datetime import UTC, datetime
+
+import pytest
+
+from app.models import Task
+from app.services import demo_seed
+from tests.conftest import client_for
+from tests.factories import main_workspace, make_lead, make_user
+
+# (method, path template, JSON body). {lead} and {task} are main's ids.
+ISOLATION_ROUTES: list[tuple[str, str, dict | None]] = [
+    ("GET", "/api/leads/{lead}", None),
+    ("GET", "/api/leads/{lead}/timeline", None),
+    ("GET", "/api/leads/{lead}/related", None),
+    ("PATCH", "/api/leads/{lead}", {"name": "Hijacked"}),
+    ("PATCH", "/api/leads/{lead}/status", {"status": "contacted"}),
+    ("PATCH", "/api/leads/{lead}/assign", {"assignee_id": None}),
+    ("POST", "/api/leads/{lead}/activities", {"kind": "note", "content": "Hello from the sandbox"}),
+    ("POST", "/api/leads/{lead}/notes", {"content": "Hello from the sandbox"}),
+    ("POST", "/api/leads/{lead}/archive", None),
+    ("DELETE", "/api/leads/{lead}", None),
+    ("PATCH", "/api/tasks/{task}", {"title": "Hijacked"}),
+    ("POST", "/api/tasks/{task}/complete", None),
+    ("DELETE", "/api/tasks/{task}", None),
+    ("PATCH", "/api/users/{user}", {"full_name": "Hijacked"}),
+    ("POST", "/api/users/{user}/reset-password", None),
+]
+
+# GET routes whose body must not contain any main id.
+LIST_ROUTES: list[str] = [
+    "/api/leads",
+    "/api/pipeline",
+    "/api/users",
+    "/api/tasks",
+    "/api/today",
+    "/api/notifications",
+]
+
+
+@pytest.fixture
+def world(db):
+    main = main_workspace(db)
+    owner = make_user(db, main, role="admin", full_name="Main Owner")
+    lead = make_lead(db, main, name="Main Lead", status="new", assigned_to_id=owner.id)
+    task = Task(workspace_id=main.id, lead_id=lead.id, assignee_id=owner.id, created_by_id=owner.id,
+                title="Main task", kind="call")
+    db.add(task)
+    db.flush()
+    ws, demo_admin = demo_seed.create_sandbox(db, datetime.now(UTC))
+    ids = {"lead": str(lead.id), "task": str(task.id), "user": str(owner.id)}
+    return client_for(demo_admin), ids, lead, task
+
+
+@pytest.mark.parametrize(("method", "path", "body"), ISOLATION_ROUTES, ids=[f"{m} {p}" for m, p, _ in ISOLATION_ROUTES])
+def test_sandbox_gets_404_for_main_rows(db, world, method, path, body):
+    client, ids, lead, task = world
+    r = client.request(method, path.format(**ids), json=body)
+    assert r.status_code == 404, r.text
+    db.expire_all()
+    assert lead.name == "Main Lead" and lead.status == "new" and lead.archived_at is None
+    assert task.title == "Main task" and task.done_at is None
+
+
+@pytest.mark.parametrize("path", LIST_ROUTES)
+def test_sandbox_lists_exclude_main_ids(db, world, path):
+    client, ids, *_ = world
+    r = client.get(path)
+    assert r.status_code == 200, r.text
+    for value in ids.values():
+        assert value not in r.text

@@ -11,7 +11,7 @@ for the caller (ensure_overdue). notify() never notifies people about their
 own actions, and never commits: the change it reports commits it.
 
 Importing this module registers the lead hooks (lead_service.on_assigned,
-lead_service.on_status_changed); app.main imports it through the
+lead_service.on_status_changed, lead_service.on_public_lead); app.main imports it through the
 notifications router.
 """
 
@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Optional
 from sqlalchemy import and_, exists, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import Lead, Notification, Task
+from app.models import Lead, Notification, Task, User, UserRole, Workspace
 from app.scoping import scoped
 from app.services import lead_service
 
@@ -80,10 +80,25 @@ def on_lead_status_changed(db: Session, ctx: "Ctx", lead: Lead, old_status: str)
            body=f"{ctx.user.full_name} changed the stage of {lead.name}.", lead_id=lead.id, actor_id=ctx.user.id)
 
 
+def on_public_lead(db: Session, ws: Workspace, lead: Lead) -> None:
+    """new_web_lead for every active admin of the lead's workspace."""
+    # No ctx here (the public form has no session): the admins of the one
+    # workspace the form key resolved to.
+    admins = db.scalars(
+        select(User.id).where(User.workspace_id == ws.id, User.role == UserRole.admin.value,
+                              User.is_active.is_(True))
+    ).all()
+    company = f" ({lead.company})" if lead.company else ""
+    for admin_id in admins:
+        notify(db, workspace_id=ws.id, user_id=admin_id, kind="new_web_lead",
+               body=f"New lead from the website: {lead.name}{company}.", lead_id=lead.id)
+
+
 def register_hooks() -> None:
     """Idempotent: each hook is added once."""
     for hooks, fn in ((lead_service.on_assigned, on_lead_assigned),
-                      (lead_service.on_status_changed, on_lead_status_changed)):
+                      (lead_service.on_status_changed, on_lead_status_changed),
+                      (lead_service.on_public_lead, on_public_lead)):
         if fn not in hooks:
             hooks.append(fn)
 

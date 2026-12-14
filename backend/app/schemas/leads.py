@@ -58,14 +58,42 @@ EDITABLE_FIELDS = ("name", "email", "phone", "company", "company_size", "value_a
                    "expected_close_date", "source", "message")
 
 
-class PublicLeadCreate(BaseModel):
-    """What the public, unauthenticated capture form submits."""
+Utm = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+Referrer = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+LandingPath = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+_PUBLIC_OPTIONAL = ("phone", "company", "company_size", "message", "utm_source", "utm_medium",
+                    "utm_campaign", "referrer", "landing_path")
+
+
+class PublicLeadIn(BaseModel):
+    """What the public, unauthenticated capture form submits (spec §4.2 Public).
+
+    `website` is the honeypot (people leave it empty) and `t` the
+    issued_at_token from GET /api/public/forms/{key}. The legacy v1 endpoint
+    sends neither."""
     name: Name
     email: Email
     phone: Optional[Phone] = None
     company: Optional[Company] = None
     company_size: Optional[CompanySize] = None
     message: Optional[Message] = None
+    utm_source: Optional[Utm] = None
+    utm_medium: Optional[Utm] = None
+    utm_campaign: Optional[Utm] = None
+    referrer: Optional[Referrer] = None
+    landing_path: Optional[LandingPath] = None
+    website: Optional[str] = Field(None, max_length=500)
+    t: Optional[str] = Field(None, max_length=64)
+
+    @field_validator(*_PUBLIC_OPTIONAL, mode="after")
+    @classmethod
+    def _blank_is_none(cls, value: Optional[str]) -> Optional[str]:
+        return value if value and value.strip() else None
+
+
+# v1 name, kept for imports that still use it.
+PublicLeadCreate = PublicLeadIn
 
 
 class LeadCreate(BaseModel):

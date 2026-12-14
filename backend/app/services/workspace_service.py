@@ -5,13 +5,15 @@ same commit. `is_demo`, `slug` and `expires_at` are never writable here."""
 from __future__ import annotations
 
 import secrets
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Optional
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import policies
+from app import policies, timeutil
 from app.errors import AppError
-from app.models import Workspace
+from app.models import MAIN_WORKSPACE_ID, Workspace
 from app.services import audit
 from app.workspace_settings import read_settings, validate_patch
 
@@ -19,11 +21,28 @@ if TYPE_CHECKING:
     from app.deps import Ctx
 
 FORM_KEY_LENGTH = 22
+# Reserved key of the main workspace's form (/contact); real keys are 22
+# random characters, so it cannot collide (spec §4.2 Public).
+MAIN_FORM_KEY = "main"
 
 
 def new_form_key() -> str:
     """22 URL-safe random characters (128 bits), never the reserved key `main`."""
     return secrets.token_urlsafe(16)[:FORM_KEY_LENGTH]
+
+
+def by_form_key(db: Session, form_key: str, now: datetime) -> Optional[Workspace]:
+    """The workspace whose public form this key opens, or None. `main` is
+    the main workspace; an expired sandbox has no form any more."""
+    # Unscoped lookup by design (spec §4.1): the public form has no session,
+    # the form key is what selects the workspace.
+    if form_key == MAIN_FORM_KEY:
+        ws = db.get(Workspace, MAIN_WORKSPACE_ID)
+    else:
+        ws = db.scalars(select(Workspace).where(Workspace.public_form_key == form_key)).one_or_none()
+    if ws is None or (ws.expires_at is not None and timeutil.aware(ws.expires_at) <= now):
+        return None
+    return ws
 
 
 def workspace_out(ctx: "Ctx") -> dict[str, Any]:

@@ -10,6 +10,7 @@ Hook points: on_assigned and on_status_changed are lists of callables that
 run inside the same transaction, before the commit:
   on_assigned(db, ctx, lead, old_assignee_id)
   on_status_changed(db, ctx, lead, old_status)
+  on_public_lead(db, workspace, lead)   (no ctx: the public form has no session)
 services/notify.py registers the in-app notifications on them.
 
 Next step: a lead's next task is its earliest open task (by due date, an
@@ -32,16 +33,16 @@ from app import policies, timeutil
 from app.errors import AppError
 from app.models import (
     DEFAULT_TIMEZONE,
-    MAIN_WORKSPACE_ID,
     OPEN_STATUSES,
     Lead,
     LeadStatus,
     Note,
     Task,
     User,
+    Workspace,
 )
 from app.schemas.activities import ActivityCreate
-from app.schemas.leads import EDITABLE_FIELDS, LeadCreate, LeadFilters, LeadUpdate, PublicLeadCreate
+from app.schemas.leads import EDITABLE_FIELDS, LeadCreate, LeadFilters, LeadUpdate, PublicLeadIn
 from app.scoping import get_or_404, scoped
 from app.services.activity_service import add_activity, denied, log_activity, touch
 from app.services.text import escape_like, normalize_email, phone_digits
@@ -52,6 +53,9 @@ if TYPE_CHECKING:
 
 on_assigned: list[Callable[..., None]] = []
 on_status_changed: list[Callable[..., None]] = []
+on_public_lead: list[Callable[..., None]] = []
+
+SANDBOX_LEAD_CAP = 500
 
 MAX_DUPLICATES = 5
 MAX_RELATED = 5
@@ -187,14 +191,29 @@ def next_tasks(db: Session, ctx: "Ctx", lead_ids: list[object]) -> dict[str, Tas
     return {str(t.lead_id): t for t in rows}
 
 
-# --- public form (legacy v1 endpoint) -----------------------------------------
+# --- public form (spec §4.2 Public) ----------------------------------------------
 
-def create_public_lead(db: Session, data: PublicLeadCreate) -> Lead:
-    """The legacy v1 public endpoint always writes into workspace main
-    (per-workspace forms come with form keys)."""
+def sandbox_full(db: Session, ws: Workspace) -> bool:
+    """A demo workspace holds at most SANDBOX_LEAD_CAP leads (spec §6.3)."""
+    if not ws.is_demo:
+        return False
+    # Unscoped by ctx (the public form has no session): counts the leads of
+    # this one workspace, resolved from its form key.
+    count = db.scalar(select(func.count()).select_from(Lead).where(Lead.workspace_id == ws.id))
+    return int(count or 0) >= SANDBOX_LEAD_CAP
+
+
+def create_public_lead(
+    db: Session, ws: Workspace, data: PublicLeadIn, request_meta: Optional[dict[str, Any]] = None
+) -> Lead:
+    """A lead from the public form (hosted form or the legacy v1 endpoint):
+    source website, unassigned, with its UTM/referrer/landing path. Every
+    active admin of the workspace gets a new_web_lead notification. Spam
+    checks (honeypot, time trap, rate limits, sandbox cap) are the router's
+    job; this only stores. One commit with the activity and notifications."""
     now = _now()
     lead = Lead(
-        workspace_id=MAIN_WORKSPACE_ID,
+        workspace_id=ws.id,
         name=data.name,
         email=data.email,
         phone=data.phone,
@@ -203,6 +222,11 @@ def create_public_lead(db: Session, data: PublicLeadCreate) -> Lead:
         message=data.message,
         source="website",
         status=LeadStatus.new.value,
+        utm_source=data.utm_source,
+        utm_medium=data.utm_medium,
+        utm_campaign=data.utm_campaign,
+        referrer=data.referrer,
+        landing_path=data.landing_path,
         stage_changed_at=now,
         last_activity_at=now,
         created_at=now,
@@ -210,7 +234,11 @@ def create_public_lead(db: Session, data: PublicLeadCreate) -> Lead:
     )
     db.add(lead)
     db.flush()
-    log_activity(db, lead=lead, action="created", detail="Submitted via public capture form", actor_id=None)
+    meta = {"source": "website", **(request_meta or {})}
+    log_activity(db, lead=lead, action="created", detail="Submitted via public capture form", actor_id=None,
+                 meta=meta)
+    for hook in on_public_lead:
+        hook(db, ws, lead)
     db.commit()
     db.refresh(lead)
     return lead

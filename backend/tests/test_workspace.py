@@ -84,7 +84,6 @@ def test_rotate_form_key(db):
     assert client_for(member).get("/api/workspace").json()["public_form_key"] is None
 
 
-@pytest.mark.xfail(strict=True, reason="public form endpoint arrives in K8")
 def test_rotated_key_retires_the_old_public_form(db, client):
     ws, admin, _ = _ws(db)
     old = ws.public_form_key

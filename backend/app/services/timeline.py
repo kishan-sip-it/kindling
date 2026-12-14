@@ -5,12 +5,14 @@ Item types:
             WhatsApp), at = occurred_at; soft-deleted ones are hidden
   event     a system row from activity_log (created, stage moves, assignment,
             edits, archive), at = created_at
-  task_done completed tasks (joined in once tasks exist, K6)
+  task_done a completed task on the lead, at = done_at, actor = its assignee
+            (a reopened task drops out again)
 
 Paging: `before` returns items strictly older than it; `next_before` is the
 `at` of the last item when more remain, else None. v1 wrote a note_added
 event next to every note; the note itself is the entry, so those rows are
-skipped.
+skipped. task_completed events are skipped too: the task_done item shows
+the completion.
 """
 
 from __future__ import annotations
@@ -20,14 +22,14 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import ActivityLog, Lead, Note
+from app.models import ActivityLog, Lead, Note, Task
 from app.schemas.common import user_brief
 from app.scoping import get_or_404, scoped
 
 if TYPE_CHECKING:
     from app.deps import Ctx
 
-HIDDEN_EVENT_ACTIONS = ("note_added",)
+HIDDEN_EVENT_ACTIONS = ("note_added", "task_completed")
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -63,6 +65,19 @@ def event_item(row: ActivityLog) -> dict[str, Any]:
     }
 
 
+def task_done_item(task: Task) -> dict[str, Any]:
+    return {
+        "type": "task_done",
+        "at": task.done_at,
+        "id": task.id,
+        "actor": _actor(task.assignee),
+        "title": task.title,
+        "kind": task.kind,
+        "due_at": task.due_at,
+        "due_has_time": task.due_has_time,
+    }
+
+
 def _at(item: dict[str, Any]) -> datetime:
     at = item["at"]
     if at is None:
@@ -91,11 +106,23 @@ def get_timeline(
         .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
         .limit(limit + 1)
     )
+    tasks = (
+        scoped(db, Task, ctx)
+        .where(Task.lead_id == str(lead.id), Task.done_at.is_not(None))
+        .options(selectinload(Task.assignee))
+        .order_by(Task.done_at.desc(), Task.id.desc())
+        .limit(limit + 1)
+    )
     if before is not None:
         notes = notes.where(Note.occurred_at < before)
         events = events.where(ActivityLog.created_at < before)
+        tasks = tasks.where(Task.done_at < before)
 
-    items = [activity_item(n) for n in db.scalars(notes)] + [event_item(e) for e in db.scalars(events)]
+    items = (
+        [activity_item(n) for n in db.scalars(notes)]
+        + [event_item(e) for e in db.scalars(events)]
+        + [task_done_item(t) for t in db.scalars(tasks)]
+    )
     items.sort(key=_at, reverse=True)
     more = len(items) > limit
     items = items[:limit]

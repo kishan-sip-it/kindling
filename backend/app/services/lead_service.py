@@ -10,21 +10,24 @@ Hook points: on_assigned and on_status_changed are lists of callables that
 run inside the same transaction, before the commit:
   on_assigned(db, ctx, lead, old_assignee_id)
   on_status_changed(db, ctx, lead, old_status)
-K6 registers the in-app notifications on them.
+services/notify.py registers the in-app notifications on them.
+
+Next step: a lead's next task is its earliest open task (by due date, an
+undated task last); a lead without an open task has "No next step".
 """
 
 from __future__ import annotations
 
 import re
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Callable, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import ColumnElement, and_, false, func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app import policies
+from app import policies, timeutil
 from app.errors import AppError
 from app.models import (
     DEFAULT_TIMEZONE,
@@ -33,6 +36,7 @@ from app.models import (
     Lead,
     LeadStatus,
     Note,
+    Task,
     User,
 )
 from app.schemas.activities import ActivityCreate
@@ -68,7 +72,7 @@ class PermissionDenied(AppError):
 # --- helpers ---------------------------------------------------------------
 
 def _now() -> datetime:
-    return datetime.now(UTC)
+    return timeutil.utcnow()
 
 
 def _tz(ctx: "Ctx") -> ZoneInfo:
@@ -136,14 +140,50 @@ def _active_member(db: Session, ctx: "Ctx", user_id: object, field: str) -> User
     return target
 
 
-def _has_open_task() -> ColumnElement[bool]:
-    """Whether a lead has an open task. Tasks arrive in K6; until then no lead has one."""
-    return false()
+def has_open_task() -> ColumnElement[bool]:
+    """Correlated EXISTS: the lead in the outer query has an open task."""
+    return exists().where(Task.lead_id == Lead.id, Task.done_at.is_(None))
+
+
+def _next_due() -> Any:
+    """Due time of the lead's earliest open task (NULL when it has none)."""
+    return (
+        select(func.min(Task.due_at))
+        .where(Task.lead_id == Lead.id, Task.done_at.is_(None))
+        .correlate(Lead)
+        .scalar_subquery()
+    )
+
+
+def _open_tasks_query(db: Session, ctx: "Ctx"):
+    return scoped(db, Task, ctx).where(Task.done_at.is_(None))
 
 
 def _open_task_count(db: Session, ctx: "Ctx", lead: Lead) -> int:
-    """Open tasks on the lead (K6 adds the tasks table)."""
-    return 0
+    query = _open_tasks_query(db, ctx).where(Task.lead_id == str(lead.id))
+    return int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
+
+
+def open_tasks(db: Session, ctx: "Ctx", lead_id: object) -> list[Task]:
+    """The lead's open tasks, earliest due first (undated last)."""
+    return list(db.scalars(
+        _open_tasks_query(db, ctx)
+        .where(Task.lead_id == str(lead_id))
+        .order_by(Task.due_at.asc().nulls_last(), Task.created_at.asc(), Task.id)
+    ))
+
+
+def next_tasks(db: Session, ctx: "Ctx", lead_ids: list[object]) -> dict[str, Task]:
+    """{lead id: its next task} for the given leads, in one query."""
+    if not lead_ids:
+        return {}
+    rows = db.scalars(
+        _open_tasks_query(db, ctx)
+        .where(Task.lead_id.in_([str(i) for i in lead_ids]))
+        .order_by(Task.lead_id, Task.due_at.asc().nulls_last(), Task.created_at.asc(), Task.id)
+        .distinct(Task.lead_id)
+    )
+    return {str(t.lead_id): t for t in rows}
 
 
 # --- public form (legacy v1 endpoint) -----------------------------------------
@@ -177,7 +217,7 @@ def create_public_lead(db: Session, data: PublicLeadCreate) -> Lead:
 
 # --- list --------------------------------------------------------------------
 
-def _view_clause(view: str, ctx: "Ctx", now: datetime) -> ColumnElement[bool]:
+def view_clause(view: str, ctx: "Ctx", now: datetime) -> ColumnElement[bool]:
     is_open = Lead.status.in_(OPEN_STATUSES)
     if view == "waiting":
         # Claimed, but nobody has called, emailed or moved it yet.
@@ -187,13 +227,13 @@ def _view_clause(view: str, ctx: "Ctx", now: datetime) -> ColumnElement[bool]:
         last_touch = func.coalesce(Lead.last_activity_at, Lead.created_at)
         return and_(is_open, last_touch < now - timedelta(days=stale_days))
     if view == "no_next_step":
-        return and_(is_open, ~_has_open_task())
+        return and_(is_open, ~has_open_task())
     if view == "won_this_month":
         return and_(Lead.status == LeadStatus.won.value, Lead.stage_changed_at >= _month_start(now, _tz(ctx)))
     raise ValueError(view)
 
 
-def _filters(f: LeadFilters, ctx: "Ctx", now: datetime) -> list[ColumnElement[bool]]:
+def filter_clauses(f: LeadFilters, ctx: "Ctx", now: datetime) -> list[ColumnElement[bool]]:
     tz = _tz(ctx)
     where: list[ColumnElement[bool]] = []
     if f.archived == "0":
@@ -231,12 +271,12 @@ def _filters(f: LeadFilters, ctx: "Ctx", now: datetime) -> list[ColumnElement[bo
     if f.close_before:
         where.append(Lead.expected_close_date <= f.close_before)
     if f.view:
-        where.append(_view_clause(f.view, ctx, now))
+        where.append(view_clause(f.view, ctx, now))
     # f.tag is applied once tags exist (K10).
     return where
 
 
-def _order(sort: str) -> list[Any]:
+def order_by(sort: str) -> list[Any]:
     last_touch = func.coalesce(Lead.last_activity_at, Lead.created_at)
     orders = {
         "created_at": [Lead.created_at.asc()],
@@ -245,8 +285,8 @@ def _order(sort: str) -> list[Any]:
         "-value": [Lead.value_amount.desc().nulls_last()],
         "last_activity_at": [last_touch.asc()],
         "-last_activity_at": [last_touch.desc()],
-        # Ordered by the next open task's due date once tasks exist (K6).
-        "next_due": [Lead.created_at.desc()],
+        # Soonest next step first; leads without a dated open task last.
+        "next_due": [_next_due().asc().nulls_last(), Lead.created_at.desc()],
         "name": [func.lower(Lead.name).asc()],
     }
     return [*orders[sort], Lead.id.asc()]  # id keeps pages stable
@@ -264,10 +304,10 @@ def lead_counts(db: Session, ctx: "Ctx", now: Optional[datetime] = None) -> dict
         "mine": Lead.assigned_to_id == ctx.user.id,
         "unassigned": Lead.assigned_to_id.is_(None),
         "open": Lead.status.in_(OPEN_STATUSES),
-        "waiting": _view_clause("waiting", ctx, now),
-        "stale": _view_clause("stale", ctx, now),
-        "no_next_step": _view_clause("no_next_step", ctx, now),
-        "won_this_month": _view_clause("won_this_month", ctx, now),
+        "waiting": view_clause("waiting", ctx, now),
+        "stale": view_clause("stale", ctx, now),
+        "no_next_step": view_clause("no_next_step", ctx, now),
+        "won_this_month": view_clause("won_this_month", ctx, now),
     }
     columns = [func.count().filter(and_(live, clause)).label(name) for name, clause in clauses.items()]
     columns.append(func.count().filter(Lead.archived_at.is_not(None)).label("archived"))
@@ -279,11 +319,11 @@ def list_leads(
     db: Session, ctx: "Ctx", f: LeadFilters, page: int = 1, page_size: int = 50
 ) -> tuple[list[Lead], int, dict[str, int]]:
     now = _now()
-    query = scoped(db, Lead, ctx).where(*_filters(f, ctx, now))
+    query = scoped(db, Lead, ctx).where(*filter_clauses(f, ctx, now))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     items = db.scalars(
         query.options(selectinload(Lead.assigned_to))
-        .order_by(*_order(f.sort))
+        .order_by(*order_by(f.sort))
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()

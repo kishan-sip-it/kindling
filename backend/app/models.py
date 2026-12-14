@@ -12,6 +12,8 @@ Data model for the lead management app.
   change, and note addition writes a row here automatically (see
   services/activity_service.py), so "who did what, when" is always answerable
   without reconstructing it from other tables.
+- Task: a follow-up (the lead's next step), optionally linked to a lead.
+- Notification: an in-app notification for one user (the bell).
 """
 
 import enum
@@ -91,6 +93,9 @@ LEAD_SOURCES = ("website", "manual", "import", "referral", "event", "other")
 # Activity kinds (CHECK in migration 0006) and outcomes (schema-validated).
 ACTIVITY_KINDS = ("note", "call", "email", "meeting", "whatsapp")
 ACTIVITY_OUTCOMES = ("connected", "no_answer", "left_voicemail", "replied", "meeting_booked")
+# Migration 0007 (CHECK constraints).
+TASK_KINDS = ("call", "email", "meeting", "todo")
+NOTIFICATION_KINDS = ("assigned", "stage_changed_by_other", "new_web_lead", "task_overdue")
 
 
 def _in_check(column: str, values: tuple[str, ...]) -> str:
@@ -239,6 +244,52 @@ class ActivityLog(Base):
     actor = relationship("User")
 
 
+class Task(Base):
+    """A follow-up: the lead's next step (migration 0007). A date-only task
+    (due_has_time false) is due at 23:59:59 in the assignee's timezone."""
+
+    __tablename__ = "tasks"
+    __table_args__ = (CheckConstraint(_in_check("kind", TASK_KINDS), name="ck_tasks_kind"),)
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = Column(GUID(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    lead_id = Column(GUID(), ForeignKey("leads.id", ondelete="CASCADE"), nullable=True)
+    assignee_id = Column(GUID(), ForeignKey("users.id"), nullable=False)
+    created_by_id = Column(GUID(), ForeignKey("users.id"), nullable=False)
+    title = Column(String(200), nullable=False)
+    kind = Column(String(16), nullable=False, default="todo", server_default="todo")
+    due_at = Column(DateTime(timezone=True), nullable=True)
+    due_has_time = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    done_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow,
+                        server_default=func.now())
+
+    # The database deletes a lead's tasks with it (ON DELETE CASCADE).
+    lead = relationship("Lead")
+    assignee = relationship("User", foreign_keys=[assignee_id])
+
+
+class Notification(Base):
+    """An in-app notification for one user (migration 0007)."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (CheckConstraint(_in_check("kind", NOTIFICATION_KINDS), name="ck_notifications_kind"),)
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = Column(GUID(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(String(32), nullable=False)
+    lead_id = Column(GUID(), ForeignKey("leads.id", ondelete="CASCADE"), nullable=True)
+    task_id = Column(GUID(), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=True)
+    actor_id = Column(GUID(), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    body = Column(String(300), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+    read_at = Column(DateTime(timezone=True), nullable=True)
+
+    actor = relationship("User", foreign_keys=[actor_id])
+
+
 class AuditEvent(Base):
     """Admin actions in a workspace (Team page audit list). services/audit.py writes these."""
 
@@ -294,6 +345,12 @@ Index("ix_leads_ws_last_activity", Lead.workspace_id, Lead.last_activity_at)
 Index("ix_leads_ws_active", Lead.workspace_id, postgresql_where=Lead.archived_at.is_(None))
 Index("ix_notes_lead_occurred", Note.lead_id, Note.occurred_at.desc())
 
+# Migration 0007.
+Index("ix_tasks_ws_assignee_done_due", Task.workspace_id, Task.assignee_id, Task.done_at, Task.due_at)
+Index("ix_tasks_lead_id", Task.lead_id)
+Index("ix_notifications_user_read_created", Notification.user_id, Notification.read_at,
+      Notification.created_at.desc())
+
 EXPRESSION_INDEX_NAMES = frozenset(
     {
         "ux_users_email_lower",
@@ -305,5 +362,6 @@ EXPRESSION_INDEX_NAMES = frozenset(
         "ix_audit_events_ws_created",
         "ix_leads_ws_active",  # partial index
         "ix_notes_lead_occurred",
+        "ix_notifications_user_read_created",  # DESC
     }
 )

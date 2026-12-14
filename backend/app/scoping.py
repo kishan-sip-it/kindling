@@ -15,13 +15,13 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import ActivityLog, AuditEvent, Lead, Note, User
+from app.models import ActivityLog, AuditEvent, Lead, Note, Notification, Task, User
 
 if TYPE_CHECKING:
     from app.deps import Ctx
 
-# Later tasks append their tenant models (Task, Notification, Tag, SavedView).
-TENANT_MODELS: tuple[type, ...] = (User, Lead, Note, ActivityLog, AuditEvent)
+# Later tasks append their tenant models (Tag, SavedView).
+TENANT_MODELS: tuple[type, ...] = (User, Lead, Note, ActivityLog, AuditEvent, Task, Notification)
 
 M = TypeVar("M")
 
@@ -29,6 +29,7 @@ _NOT_FOUND_MESSAGES = {
     "lead_not_found": "This lead does not exist or was removed.",
     "user_not_found": "This person is not in your workspace.",
     "activity_not_found": "This entry does not exist or was deleted.",
+    "task_not_found": "This task does not exist or was deleted.",
 }
 
 

@@ -2,8 +2,9 @@
 
 Routes, services and bulk actions ask these; the UI mirrors them by reading
 `role` from /api/me. Arguments only need `id`/`role` (user),
-`assigned_to_id` (lead) and `author_id`/`created_at` (activity), so the
-rules are unit-tested without a database.
+`assigned_to_id` (lead), `author_id`/`created_at` (activity) and
+`assignee_id`/`created_by_id` (task), so the rules are unit-tested without
+a database.
 """
 
 from __future__ import annotations
@@ -84,3 +85,14 @@ def activity_denial(user: Any, note: Any, now: datetime) -> str | None:
 
 def can_edit_activity(user: Any, note: Any, now: datetime) -> bool:
     return activity_denial(user, note, now) is None
+
+
+def can_create_task_for(user: Any, assignee_id: object) -> bool:
+    """Admins create tasks for anyone; members only for themselves."""
+    return is_admin(user) or _same(assignee_id, user.id)
+
+
+def can_edit_task(user: Any, task: Any) -> bool:
+    """Edit, complete, reopen, snooze or delete: admins any task; members
+    the ones assigned to them or ones they created."""
+    return is_admin(user) or _same(task.assignee_id, user.id) or _same(task.created_by_id, user.id)

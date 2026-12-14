@@ -21,6 +21,7 @@ EXPRESSION_INDEXES = {
     "ix_audit_events_ws_created": "audit_events",
     "ix_leads_ws_active": "leads",
     "ix_notes_lead_occurred": "notes",
+    "ix_notifications_user_read_created": "notifications",
 }
 
 

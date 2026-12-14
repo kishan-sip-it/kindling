@@ -1,16 +1,24 @@
 """schemas/activities.py: timeline entries and activity requests (spec §4.2 Timeline and activities)."""
 
-from datetime import datetime
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from datetime import date, datetime
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.models import ACTIVITY_KINDS, ACTIVITY_OUTCOMES
+from app.models import ACTIVITY_KINDS, ACTIVITY_OUTCOMES, TASK_KINDS
 
 Kind = Literal[ACTIVITY_KINDS]  # type: ignore[valid-type]
 Outcome = Literal[ACTIVITY_OUTCOMES]  # type: ignore[valid-type]
 Content = Annotated[str, StringConstraints(max_length=10000)]
+
+
+class NextTaskIn(BaseModel):
+    """"Set next step" while logging: a task on the same lead for its owner."""
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    kind: Literal[TASK_KINDS] = "todo"  # type: ignore[valid-type]
+    due_at: Optional[Union[date, datetime]] = None
+    due_has_time: bool = False
 
 
 class ActivityCreate(BaseModel):
@@ -19,6 +27,7 @@ class ActivityCreate(BaseModel):
     content: Content = ""
     outcome: Optional[Outcome] = None
     occurred_at: Optional[datetime] = None  # defaults to now
+    next_task: Optional[NextTaskIn] = None
 
     @model_validator(mode="after")
     def _something_happened(self) -> "ActivityCreate":

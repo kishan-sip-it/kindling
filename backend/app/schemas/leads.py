@@ -183,7 +183,7 @@ class LeadOut(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     tags: List[Dict[str, Any]] = []      # K10
-    next_task: Optional[TaskBrief] = None  # K6
+    next_task: Optional[TaskBrief] = None  # the earliest open task (no due date sorts last)
 
 
 class LeadStatusOut(LeadOut):
@@ -192,7 +192,7 @@ class LeadStatusOut(LeadOut):
 
 class LeadDetailOut(LeadOut):
     created_by: Optional[UserBrief] = None
-    open_tasks: List[TaskBrief] = []  # K6
+    open_tasks: List[TaskBrief] = []  # earliest first
 
 
 class LeadCounts(BaseModel):
@@ -236,15 +236,24 @@ _LEAD_COLUMNS = tuple(
 )
 
 
-def lead_fields(lead) -> Dict[str, Any]:
-    """LeadOut fields of a Lead row (owner from the loaded assigned_to)."""
+def task_brief(task) -> Optional[TaskBrief]:
+    if task is None:
+        return None
+    return TaskBrief(id=task.id, title=task.title, kind=task.kind, due_at=task.due_at,
+                     due_has_time=task.due_has_time)
+
+
+def lead_fields(lead, next_task=None) -> Dict[str, Any]:
+    """LeadOut fields of a Lead row (owner from the loaded assigned_to;
+    next_task is the Task row the caller looked up, see lead_service.next_tasks)."""
     data = {name: getattr(lead, name) for name in _LEAD_COLUMNS}
     data["owner"] = user_brief(lead.assigned_to)
+    data["next_task"] = task_brief(next_task)
     return data
 
 
-def lead_out(lead) -> LeadOut:
-    return LeadOut(**lead_fields(lead))
+def lead_out(lead, next_task=None) -> LeadOut:
+    return LeadOut(**lead_fields(lead, next_task))
 
 
 def duplicate_out(lead) -> DuplicateOut:

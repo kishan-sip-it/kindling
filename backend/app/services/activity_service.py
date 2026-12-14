@@ -11,7 +11,8 @@ touch() moves the lead's clocks: last_activity_at always, first_response_at
 once, on the first human touch that counts as a response (a stage move or
 a call / email / meeting / WhatsApp; an internal note does not).
 
-Activities (notes table): add, edit, soft delete (spec §4.2, §5).
+Activities (notes table): add (optionally with a next step), edit, soft
+delete (spec §4.2, §5).
 """
 
 from __future__ import annotations
@@ -74,12 +75,13 @@ def _utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
-def add_activity(db: Session, ctx: "Ctx", lead_id: object, data: ActivityCreate) -> Note:
-    lead = get_or_404(db, Lead, lead_id, ctx, "lead_not_found")
+def build_activity(db: Session, ctx: "Ctx", lead: Lead, data: ActivityCreate, now: datetime) -> Note:
+    """Check the caller may log on `lead`, add the activity and move the
+    lead's clocks. No commit: add_activity and task completion commit it
+    together with their other changes."""
     denial = policies.edit_denial(ctx.user, lead)
     if denial:
         raise denied(denial)
-    now = datetime.now(UTC)
     note = Note(
         workspace_id=lead.workspace_id,
         lead_id=lead.id,
@@ -92,6 +94,25 @@ def add_activity(db: Session, ctx: "Ctx", lead_id: object, data: ActivityCreate)
     )
     db.add(note)
     touch(lead, now, response=data.kind != "note")
+    if data.next_task is not None:
+        _add_next_task(db, ctx, lead, data)
+    return note
+
+
+def _add_next_task(db: Session, ctx: "Ctx", lead: Lead, data: ActivityCreate) -> None:
+    """The "Set next step" of a logged activity: a task for the lead's owner
+    (the caller when the lead has no active owner)."""
+    from app.services import task_service  # lazy: task_service imports this module
+
+    spec = data.next_task
+    owner = lead.assigned_to if lead.assigned_to is not None and lead.assigned_to.is_active else ctx.user
+    task_service.build_task(db, ctx, assignee=owner, lead=lead, title=spec.title, kind=spec.kind,
+                            due_at=spec.due_at, due_has_time=spec.due_has_time)
+
+
+def add_activity(db: Session, ctx: "Ctx", lead_id: object, data: ActivityCreate) -> Note:
+    lead = get_or_404(db, Lead, lead_id, ctx, "lead_not_found")
+    note = build_activity(db, ctx, lead, data, datetime.now(UTC))
     db.commit()
     db.refresh(note)
     return note

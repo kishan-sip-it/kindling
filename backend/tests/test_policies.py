@@ -1,4 +1,4 @@
-"""Permission matrix of spec §5 for leads and activities, plus text helpers.
+"""Permission matrix of spec §5 for leads, activities and tasks, plus text helpers.
 Pure functions, no database."""
 
 import uuid
@@ -116,3 +116,29 @@ def test_text_helpers():
     assert phone_digits("+91 98765-43210") == "919876543210"
     assert phone_digits(None) == ""
     assert normalize_email("  Priya@Example.COM ") == "priya@example.com"
+
+
+def task(assignee, creator):
+    return SimpleNamespace(assignee_id=assignee.id, created_by_id=creator.id)
+
+
+@pytest.mark.parametrize(
+    ("user", "assignee", "creator", "allowed"),
+    [
+        (ADMIN, MEMBER, MEMBER, True),
+        (ADMIN, OTHER, ADMIN, True),
+        (MEMBER, MEMBER, ADMIN, True),   # assigned to them
+        (MEMBER, OTHER, MEMBER, True),   # they created it (an admin reassigned it)
+        (MEMBER, OTHER, ADMIN, False),
+        (MEMBER, OTHER, OTHER, False),
+    ],
+)
+def test_edit_task_matrix(user, assignee, creator, allowed):
+    assert policies.can_edit_task(user, task(assignee, creator)) is allowed
+
+
+def test_create_task_for():
+    assert policies.can_create_task_for(ADMIN, OTHER.id) is True
+    assert policies.can_create_task_for(MEMBER, MEMBER.id) is True
+    assert policies.can_create_task_for(MEMBER, str(MEMBER.id)) is True
+    assert policies.can_create_task_for(MEMBER, OTHER.id) is False

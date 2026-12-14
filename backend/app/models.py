@@ -3,6 +3,8 @@ models.py
 ---------
 Data model for the lead management app.
 
+- Workspace: the tenant. Every other row carries workspace_id; production
+  data lives in `main` (MAIN_WORKSPACE_ID), each demo visitor gets its own.
 - User: admin or member, with hashed password.
 - Lead: the core entity — status pipeline + optional assignment to a User.
 - Note: timestamped notes a user adds to a lead.
@@ -28,10 +30,14 @@ from sqlalchemy import (
     Text,
     TypeDecorator,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from app.db_base import Base
+
+MAIN_WORKSPACE_ID = "00000000-0000-4000-8000-000000000001"
 
 
 def utcnow() -> datetime:
@@ -43,7 +49,8 @@ class GUID(TypeDecorator):
 
     impl is CHAR(36) itself: with psycopg 3, dialect.type_descriptor(CHAR)
     turns into VARCHAR, which would not match the production columns.
-    Values are always plain str(uuid.uuid4())."""
+    Loaded values are uuid.UUID, so new rows default to uuid.uuid4() too:
+    a str id would give the same row a second identity-map key."""
     impl = CHAR(36)
     cache_ok = True
 
@@ -79,11 +86,39 @@ def _in_check(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(v) for v in values)})"
 
 
+def workspace_fk() -> Column:
+    """workspace_id on a tenant table. The server default (main) only exists
+    so the v1 API can keep inserting rows during cutover (spec §3.1); v2 code
+    always sets workspace_id explicitly."""
+    return Column(
+        GUID(),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        server_default=MAIN_WORKSPACE_ID,
+    )
+
+
+class Workspace(Base):
+    __tablename__ = "workspaces"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    name = Column(String(120), nullable=False)
+    slug = Column(String(60), nullable=False, unique=True)
+    # Never writable through the API: only demo workspaces can be deleted
+    # (trigger workspaces_protect_real, migration 0003).
+    is_demo = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    settings = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    public_form_key = Column(String(32), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+
+
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (CheckConstraint(_in_check("role", USER_ROLES), name="ck_users_role"),)
 
-    id = Column(GUID(), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = workspace_fk()
     email = Column(String(255), nullable=False)  # stored lowercased; unique on lower(email)
     full_name = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
@@ -98,7 +133,8 @@ class Lead(Base):
     __tablename__ = "leads"
     __table_args__ = (CheckConstraint(_in_check("status", LEAD_STATUSES), name="ck_leads_status"),)
 
-    id = Column(GUID(), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = workspace_fk()
     name = Column(String(255), nullable=False)
     email = Column(String(255), nullable=False, index=True)
     phone = Column(String(50), nullable=True)
@@ -121,7 +157,8 @@ class Lead(Base):
 class Note(Base):
     __tablename__ = "notes"
 
-    id = Column(GUID(), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = workspace_fk()
     lead_id = Column(GUID(), ForeignKey("leads.id"), nullable=False)
     author_id = Column(GUID(), ForeignKey("users.id"), nullable=False)
     content = Column(Text, nullable=False)
@@ -134,7 +171,8 @@ class Note(Base):
 class ActivityLog(Base):
     __tablename__ = "activity_log"
 
-    id = Column(GUID(), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = workspace_fk()
     lead_id = Column(GUID(), ForeignKey("leads.id"), nullable=False)
     actor_id = Column(GUID(), ForeignKey("users.id"), nullable=True)  # null for the public form itself
     action = Column(String(100), nullable=False)  # "created" | "status_changed" | "assigned" | "note_added"
@@ -152,6 +190,12 @@ Index("ix_leads_email_lower", func.lower(Lead.email))
 Index("ix_leads_created_at", Lead.created_at.desc())
 Index("ix_notes_lead_created", Note.lead_id, Note.created_at.desc())
 Index("ix_activity_log_lead_created", ActivityLog.lead_id, ActivityLog.created_at.desc())
+Index("ix_leads_ws_created", Lead.workspace_id, Lead.created_at.desc())
+
+# Plain workspace indexes (migration 0003).
+Index("ix_leads_ws_status", Lead.workspace_id, Lead.status)
+Index("ix_leads_ws_assigned", Lead.workspace_id, Lead.assigned_to_id)
+Index("ix_users_workspace_id", User.workspace_id)
 
 EXPRESSION_INDEX_NAMES = frozenset(
     {
@@ -160,5 +204,6 @@ EXPRESSION_INDEX_NAMES = frozenset(
         "ix_leads_created_at",
         "ix_notes_lead_created",
         "ix_activity_log_lead_created",
+        "ix_leads_ws_created",
     }
 )

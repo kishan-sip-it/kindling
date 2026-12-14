@@ -2,21 +2,21 @@
 routers/leads.py
 ------------------
 Authenticated lead endpoints. Every handler here is intentionally thin:
-parse the request, call a service function, translate the result (or a
-PermissionDenied/NotFound exception) into an HTTP response. All the actual
-rules live in services/lead_service.py.
+parse the request, call a service function, shape the response. The rules
+and every (workspace-scoped) query live in services/lead_service.py;
+AppError subclasses become HTTP errors in app/errors.py.
 """
 
 import math
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
 from app.database import get_db
-from app.models import LeadStatus, User
+from app.deps import Ctx, get_ctx
+from app.models import LeadStatus
 from app.schemas import (
     ActivityOut,
     LeadAssignUpdate,
@@ -28,7 +28,6 @@ from app.schemas import (
     PaginatedLeads,
 )
 from app.services import lead_service
-from app.services.lead_service import NotFound, PermissionDenied
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
@@ -64,9 +63,9 @@ def list_leads(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    ctx: Ctx = Depends(get_ctx),
 ):
-    items, total = lead_service.list_leads(db, status_filter, assigned_to_id, search, page, page_size)
+    items, total = lead_service.list_leads(db, ctx, status_filter, assigned_to_id, search, page, page_size)
     return PaginatedLeads(
         items=[_lead_out(lead) for lead in items],
         total=total, page=page, page_size=page_size,
@@ -75,45 +74,27 @@ def list_leads(
 
 
 @router.get("/{lead_id}", response_model=LeadDetailOut)
-def get_lead(lead_id: UUID, db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
-    try:
-        lead = lead_service.get_lead_or_raise(db, lead_id)
-    except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-    return _lead_detail_out(lead)
+def get_lead(lead_id: UUID, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
+    return _lead_detail_out(lead_service.get_lead(db, ctx, lead_id))
 
 
 @router.patch("/{lead_id}/status", response_model=LeadOut)
-def update_status(lead_id: UUID, payload: LeadStatusUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    try:
-        lead = lead_service.get_lead_or_raise(db, lead_id)
-        lead = lead_service.update_status(db, lead, payload.status, user)
-    except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-    except PermissionDenied as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
-    return _lead_out(lead)
+def update_status(lead_id: UUID, payload: LeadStatusUpdate, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
+    lead = lead_service.get_lead(db, ctx, lead_id)
+    return _lead_out(lead_service.update_status(db, ctx, lead, payload.status))
 
 
 @router.patch("/{lead_id}/assign", response_model=LeadOut)
-def assign_lead(lead_id: UUID, payload: LeadAssignUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    try:
-        lead = lead_service.get_lead_or_raise(db, lead_id)
-        lead = lead_service.assign_lead(db, lead, payload.assigned_to_id, user)
-    except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-    except PermissionDenied as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
-    return _lead_out(lead)
+def assign_lead(lead_id: UUID, payload: LeadAssignUpdate, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
+    lead = lead_service.get_lead(db, ctx, lead_id)
+    return _lead_out(lead_service.assign_lead(db, ctx, lead, payload.assigned_to_id))
 
 
 @router.post("/{lead_id}/notes", response_model=NoteOut, status_code=status.HTTP_201_CREATED)
-def add_note(lead_id: UUID, payload: NoteCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    try:
-        lead = lead_service.get_lead_or_raise(db, lead_id)
-        note = lead_service.add_note(db, lead, payload.content, user)
-    except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
-    except PermissionDenied as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
-    return NoteOut(id=note.id, content=note.content, author_id=note.author_id, author_name=user.full_name, created_at=note.created_at)
+def add_note(lead_id: UUID, payload: NoteCreate, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
+    lead = lead_service.get_lead(db, ctx, lead_id)
+    note = lead_service.add_note(db, ctx, lead, payload.content)
+    return NoteOut(
+        id=note.id, content=note.content, author_id=note.author_id,
+        author_name=ctx.user.full_name, created_at=note.created_at,
+    )

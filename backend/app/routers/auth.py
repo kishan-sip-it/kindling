@@ -19,5 +19,5 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been deactivated. Contact an admin.")
 
-    token = create_access_token(user.id, user.role)
+    token = create_access_token(user.id, user.role, user.workspace_id)
     return TokenResponse(access_token=token, role=user.role, full_name=user.full_name)

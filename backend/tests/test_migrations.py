@@ -7,6 +7,9 @@ from sqlalchemy import inspect, text
 from scripts import verify_schema
 from tests.migration_helpers import alembic_cfg, fresh_db, load_prod_shape
 
+MAIN_WORKSPACE_ID = "00000000-0000-4000-8000-000000000001"
+V1_TABLES = ("users", "leads", "notes", "activity_log")
+
 # Expression and DESC indexes Alembic cannot compare; asserted through pg_indexes.
 EXPRESSION_INDEXES = {
     "ux_users_email_lower": "users",
@@ -14,6 +17,7 @@ EXPRESSION_INDEXES = {
     "ix_leads_created_at": "leads",
     "ix_notes_lead_created": "notes",
     "ix_activity_log_lead_created": "activity_log",
+    "ix_leads_ws_created": "leads",
 }
 
 
@@ -101,3 +105,106 @@ def test_no_model_drift(migr_url):
         found = dict(c.execute(text("select indexname, tablename from pg_indexes where schemaname='public'")).all())
     for name, table in EXPRESSION_INDEXES.items():
         assert found.get(name) == table, name
+
+
+def test_prod_rows_land_in_main(migr_url):
+    eng = fresh_db(migr_url)
+    load_prod_shape(eng)
+    cfg = alembic_cfg(migr_url)
+    command.stamp(cfg, "0001_baseline")
+    command.upgrade(cfg, "head")
+    with eng.connect() as c:
+        for table in V1_TABLES:
+            rows = c.execute(text(f"select workspace_id, count(*) from {table} group by 1")).all()
+            assert rows and [r[0] for r in rows] == [MAIN_WORKSPACE_ID], table
+        ws = c.execute(text("select id, name, slug, is_demo, public_form_key, settings from workspaces")).all()
+        assert len(ws) == 1
+        wid, name, slug, is_demo, form_key, settings = ws[0]
+        assert (wid, name, slug, is_demo, settings) == (MAIN_WORKSPACE_ID, "Kindling", "main", False, {})
+        assert len(form_key) == 22 and form_key.replace("-", "").replace("_", "").isalnum()
+        found = set(c.execute(text("select indexname from pg_indexes where schemaname='public'")).scalars())
+    assert {"ix_leads_ws_status", "ix_leads_ws_created", "ix_leads_ws_assigned", "ix_users_workspace_id"} <= found
+
+
+def test_v1_inserts_still_work(migr_url):
+    """The v1 API keeps inserting its old column sets during cutover (spec §3.1).
+    Runs at head, so every later migration is covered too."""
+    eng = fresh_db(migr_url)
+    command.upgrade(alembic_cfg(migr_url), "head")
+    ids = {
+        "user": "e0000000-0000-4000-8000-000000000001",
+        "lead": "e0000000-0000-4000-8000-000000000002",
+        "note": "e0000000-0000-4000-8000-000000000003",
+        "act": "e0000000-0000-4000-8000-000000000004",
+    }
+    with eng.begin() as c:
+        c.execute(text(
+            "insert into users (id, email, full_name, hashed_password, role, is_active, created_at) "
+            "values (:user, 'v1@example.com', 'V1 User', 'x', 'member', true, now())"), ids)
+        c.execute(text(
+            "insert into leads (id, name, email, status, created_at, updated_at) "
+            "values (:lead, 'V1 Lead', 'v1lead@example.com', 'new', now(), now())"), ids)
+        c.execute(text(
+            "insert into notes (id, lead_id, author_id, content, created_at) "
+            "values (:note, :lead, :user, 'v1 note', now())"), ids)
+        c.execute(text(
+            "insert into activity_log (id, lead_id, actor_id, action, detail, created_at) "
+            "values (:act, :lead, :user, 'note_added', 'v1 note', now())"), ids)
+    with eng.connect() as c:
+        for table, key in zip(V1_TABLES, ("user", "lead", "note", "act"), strict=True):
+            got = c.execute(text(f"select workspace_id from {table} where id = :i"), {"i": ids[key]}).scalar()
+            assert got == MAIN_WORKSPACE_ID, table
+
+
+def test_main_workspace_cannot_be_deleted(migr_url):
+    eng = fresh_db(migr_url)
+    load_prod_shape(eng)
+    cfg = alembic_cfg(migr_url)
+    command.stamp(cfg, "0001_baseline")
+    command.upgrade(cfg, "head")
+    with pytest.raises(Exception, match="workspaces_protect_real"):
+        with eng.begin() as c:
+            c.execute(text("delete from workspaces where id = :i"), {"i": MAIN_WORKSPACE_ID})
+    # A real workspace that is not main is protected too.
+    with eng.begin() as c:
+        c.execute(text("insert into workspaces (id, name, slug, public_form_key) "
+                       "values ('f0000000-0000-4000-8000-000000000001', 'Other', 'other', 'k-other')"))
+    with pytest.raises(Exception, match="workspaces_protect_real"):
+        with eng.begin() as c:
+            c.execute(text("delete from workspaces where slug = 'other'"))
+    demo = "f0000000-0000-4000-8000-000000000002"
+    with eng.begin() as c:
+        c.execute(text("insert into workspaces (id, name, slug, is_demo, expires_at, public_form_key) "
+                       "values (:d, 'Demo', 'demo-1', true, now(), 'k-demo')"), {"d": demo})
+        c.execute(text("insert into users (id, workspace_id, email, full_name, hashed_password, role, is_active) "
+                       "values ('f0000000-0000-4000-8000-000000000003', :d, 'demo@sandbox.invalid', 'D', 'x', "
+                       "'admin', true)"), {"d": demo})
+        c.execute(text("insert into leads (id, workspace_id, name, email, status) "
+                       "values ('f0000000-0000-4000-8000-000000000004', :d, 'Demo lead', 'l@x.in', 'new')"),
+                  {"d": demo})
+    with eng.begin() as c:
+        c.execute(text("delete from workspaces where id = :d"), {"d": demo})
+    with eng.connect() as c:
+        assert c.execute(text("select count(*) from users where workspace_id = :d"), {"d": demo}).scalar() == 0
+        assert c.execute(text("select count(*) from leads where workspace_id = :d"), {"d": demo}).scalar() == 0
+        assert c.execute(text("select count(*) from leads")).scalar() == 2
+
+
+def test_0003_downgrade_drops_demo_rows_first(migr_url):
+    eng = fresh_db(migr_url)
+    load_prod_shape(eng)
+    cfg = alembic_cfg(migr_url)
+    command.stamp(cfg, "0001_baseline")
+    command.upgrade(cfg, "0003_workspaces")
+    demo = "f0000000-0000-4000-8000-000000000002"
+    with eng.begin() as c:
+        c.execute(text("insert into workspaces (id, name, slug, is_demo, public_form_key) "
+                       "values (:d, 'Demo', 'demo-1', true, 'k-demo')"), {"d": demo})
+        c.execute(text("insert into leads (id, workspace_id, name, email, status) "
+                       "values ('f0000000-0000-4000-8000-000000000004', :d, 'Demo lead', 'l@x.in', 'new')"),
+                  {"d": demo})
+    command.downgrade(cfg, "0002_types_and_indexes")
+    with eng.connect() as c:
+        assert c.execute(text("select count(*) from leads")).scalar() == 2
+    assert "workspaces" not in inspect(eng).get_table_names()
+    assert "workspace_id" not in {col["name"] for col in inspect(eng).get_columns("leads")}

@@ -45,10 +45,9 @@ from alembic import command  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from app.auth import hash_password  # noqa: E402
 from app.database import engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import User, UserRole  # noqa: E402
+from tests.factories import main_workspace, make_user  # noqa: E402
 from tests.migration_helpers import alembic_cfg, fresh_db  # noqa: E402
 
 
@@ -107,20 +106,15 @@ def client(db):
 
 @pytest.fixture
 def admin_user(db_session):
-    user = User(email="admin@test.com", full_name="Admin Test", hashed_password=hash_password("password123"), role=UserRole.admin)
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
+    """v1 admin, in workspace main (where the legacy public form writes)."""
+    return make_user(db_session, main_workspace(db_session), role="admin", email="admin@test.com",
+                     password="password123", full_name="Admin Test")
 
 
 @pytest.fixture
 def member_user(db_session):
-    user = User(email="member@test.com", full_name="Member Test", hashed_password=hash_password("password123"), role=UserRole.member)
-    db_session.add(user)
-    db_session.commit()
-    db_session.refresh(user)
-    return user
+    return make_user(db_session, main_workspace(db_session), role="member", email="member@test.com",
+                     password="password123", full_name="Member Test")
 
 
 @pytest.fixture

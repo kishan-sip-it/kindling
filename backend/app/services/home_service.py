@@ -22,7 +22,7 @@ columns; `offset` pages inside them ("Load more").
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import ColumnElement, func, select, true
 from sqlalchemy.orm import Session, selectinload
@@ -144,15 +144,13 @@ def today(db: Session, ctx: "Ctx", scope: Literal["me", "team"], now: datetime) 
     }
 
 
-def pipeline(
-    db: Session, ctx: "Ctx", f: LeadFilters, status: Optional[str] = None, offset: int = 0
-) -> list[dict[str, Any]]:
+def pipeline(db: Session, ctx: "Ctx", f: LeadFilters, offset: int = 0) -> list[dict[str, Any]]:
+    """Board columns: the statuses in `f.status` (all when empty). `offset`
+    applies to every returned column, so "load more" for one column is
+    `?status=x&offset=50`."""
     now = timeutil.utcnow()
-    if status:
-        columns = [LeadStatus(status).value]
-    else:
-        picked = {LeadStatus(s).value for s in f.status}
-        columns = [s for s in LEAD_STATUSES if not picked or s in picked]
+    picked = {LeadStatus(s).value for s in f.status}
+    columns = [s for s in LEAD_STATUSES if not picked or s in picked]
     where = lead_service.filter_clauses(f.model_copy(update={"status": []}), ctx, now)
 
     totals = {

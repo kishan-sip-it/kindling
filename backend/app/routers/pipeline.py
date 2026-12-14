@@ -1,6 +1,7 @@
 """routers/pipeline.py: GET /api/pipeline (spec §4.2 board, §7.6).
 
-Takes the Leads list filters. `?status=x&offset=50` loads more of one column.
+Takes the Leads list filters. `?status=x&offset=50` loads more of one column
+(offset applies to every returned column).
 Logic in services/home_service.py.
 """
 

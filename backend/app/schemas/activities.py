@@ -17,7 +17,7 @@ class NextTaskIn(BaseModel):
     """"Set next step" while logging: a task on the same lead for its owner."""
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     kind: Literal[TASK_KINDS] = "todo"  # type: ignore[valid-type]
-    due_at: Optional[Union[date, datetime]] = None
+    due_at: Optional[Union[datetime, date]] = None  # datetime first, see schemas/tasks.py
     due_has_time: bool = False
 
 

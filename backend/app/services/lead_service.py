@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session, selectinload
 
 from app import policies, timeutil
@@ -181,7 +182,7 @@ def next_tasks(db: Session, ctx: "Ctx", lead_ids: list[object]) -> dict[str, Tas
         _open_tasks_query(db, ctx)
         .where(Task.lead_id.in_([str(i) for i in lead_ids]))
         .order_by(Task.lead_id, Task.due_at.asc().nulls_last(), Task.created_at.asc(), Task.id)
-        .distinct(Task.lead_id)
+        .ext(distinct_on(Task.lead_id))
     )
     return {str(t.lead_id): t for t in rows}
 

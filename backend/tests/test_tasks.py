@@ -296,3 +296,43 @@ def test_activity_can_set_next_step(db):
     bad = client_for(admin).post(f"/api/leads/{lead.id}/activities",
                                  json={"kind": "note", "content": "x", "next_task": {"title": ""}})
     assert bad.status_code == 422
+
+
+def test_timed_midnight_utc_keeps_its_instant(db):
+    # "...T00:00:00Z" is 20:00 EDT the day before (what JS toISOString() sends).
+    # It must not be read as a bare date and moved to 00:00 local.
+    ws, admin, riya, _ = _team(db)
+    riya.timezone = "America/New_York"
+    db.flush()
+    lead = make_lead(db, ws, assigned_to_id=riya.id)
+    c = client_for(riya)
+    r = c.post("/api/tasks", json={"title": "Evening call", "kind": "call",
+                                   "due_at": "2026-03-11T00:00:00Z", "due_has_time": True})
+    assert r.status_code == 201, r.text
+    assert r.json()["due_at"].startswith("2026-03-11T00:00:00") and r.json()["due_has_time"] is True
+
+    r = c.patch(f"/api/tasks/{r.json()['id']}",
+                json={"due_at": "2026-03-12T05:30:00+05:30", "due_has_time": True})
+    assert r.json()["due_at"].startswith("2026-03-12T00:00:00")
+
+    r = c.post(f"/api/leads/{lead.id}/activities", json={
+        "kind": "call", "outcome": "connected", "content": "x",
+        "next_task": {"title": "Late", "due_at": "2026-03-13T00:00:00Z", "due_has_time": True},
+    })
+    assert r.status_code == 201, r.text
+    [task] = db.scalars(select(Task).where(Task.lead_id == str(lead.id))).all()
+    assert task.due_at == datetime(2026, 3, 13, 0, 0, tzinfo=UTC)
+
+
+def test_bare_date_inputs_still_work(db):
+    _, _, riya, _ = _team(db)
+    riya.timezone = "America/New_York"
+    db.flush()
+    c = client_for(riya)
+    # A timed task given only a date means 00:00 local (04:00Z in EDT).
+    r = c.post("/api/tasks", json={"title": "x", "due_at": "2026-03-10", "due_has_time": True})
+    assert r.json()["due_at"].startswith("2026-03-10T04:00:00")
+    # A date-only task given a midnight-UTC datetime counts by its local date (Mar 9 in New York).
+    r = c.post("/api/tasks", json={"title": "y", "due_at": "2026-03-10T00:00:00Z"})
+    assert r.json()["due_at"].startswith("2026-03-10T03:59:59")
+    assert c.post("/api/tasks", json={"title": "z", "due_at": "not-a-date"}).status_code == 422

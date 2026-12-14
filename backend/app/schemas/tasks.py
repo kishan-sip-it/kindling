@@ -19,7 +19,9 @@ from app.timeutil import Bucket, due_bucket
 
 TaskKind = Literal[TASK_KINDS]  # type: ignore[valid-type]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-DueIn = Union[date, datetime]
+# datetime first: smart-mode Union would read "...T00:00:00Z" as a bare date
+# and drop the instant. "2026-03-10" still parses (as naive midnight).
+DueIn = Union[datetime, date]
 OwnerParam = Annotated[str, Field(pattern=r"^(me|all|[0-9a-fA-F-]{36})$")]
 DueParam = Literal["overdue", "today", "week", "later", "none", "done"]
 

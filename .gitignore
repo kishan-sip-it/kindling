@@ -5,6 +5,7 @@ __pycache__/
 
 # Python virtual environment
 backend/venv/
+backend/.venv/
 
 # Environment secrets
 backend/.env

@@ -1,12 +1,12 @@
 """schemas.py — request/response models for the API."""
 
 from datetime import datetime
-from typing import Optional, List
+from typing import List, Optional
 from uuid import UUID
+
 from pydantic import BaseModel, EmailStr, Field
 
-from app.models import UserRole, LeadStatus
-
+from app.models import LeadStatus, UserRole
 
 # --- Auth ---
 

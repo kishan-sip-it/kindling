@@ -1,50 +1,100 @@
+"""Test setup: Postgres 16 only (scripts/test-db.sh), never SQLite.
+
+Safety first: before any app module is imported, the environment is pinned
+to the local test database and the run stops if any test URL could point
+somewhere else (non-local host, or a database name not ending in _test).
+"""
+
 import os
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-not-for-production"
-os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+from urllib.parse import urlsplit
 
 import pytest
-from sqlalchemy import create_engine, StaticPool
-from sqlalchemy.orm import sessionmaker
-from fastapi.testclient import TestClient
 
-from app.database import Base, get_db
-from app.main import app
-from app.models import User, UserRole
-from app.auth import hash_password
-
-# A single shared in-memory SQLite connection for the whole test session —
-# StaticPool keeps the same connection alive across requests instead of
-# each `get_db()` call getting a fresh (and therefore empty) in-memory DB.
-engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-TestingSessionLocal = sessionmaker(bind=engine)
+TEST_URL_VARS = ("TEST_DATABASE_URL", "TEST_MIGR_DATABASE_URL")
+_LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 
 
-def override_get_db():
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+def _unsafe_reason(var: str, url: str) -> str | None:
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    name = parts.path.lstrip("/")
+    if host not in _LOCAL_HOSTS:
+        return f"{var} host must be 127.0.0.1 or localhost"
+    if not name.endswith("_test"):
+        return f"{var} database name must end with _test"
+    return None
 
 
-app.dependency_overrides[get_db] = override_get_db
+for _var in TEST_URL_VARS:
+    _url = os.environ.get(_var)
+    if _url:
+        _reason = _unsafe_reason(_var, _url)
+        if _reason:
+            pytest.exit(f"Refusing to run tests: {_reason}. Use scripts/test-db.sh.", returncode=2)
+
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+
+os.environ["APP_ENV"] = "test"
+os.environ["JWT_SECRET_KEY"] = "test-only-jwt-secret-0123456789abcdefghijklmnopq"  # 48 chars
+os.environ.pop("DATABASE_URL_UNPOOLED", None)
+# Without TEST_DATABASE_URL only `-m unit` tests can run; this placeholder
+# lets the app import (the engine never connects) and points nowhere real.
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL or "postgresql+psycopg://unset@127.0.0.1:1/unset_test"
+
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+
+from app import models  # noqa: E402,F401  (registers tables on Base.metadata)
+from app.auth import hash_password  # noqa: E402
+from app.database import Base, engine, get_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import User, UserRole  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _fresh_db():
-    Base.metadata.create_all(bind=engine)
+@pytest.fixture(scope="session")
+def _schema():
+    """Fresh public schema once per run (K2 replaces create_all with alembic upgrade head)."""
+    if not TEST_DATABASE_URL:
+        pytest.exit("TEST_DATABASE_URL is not set. Run: eval \"$(scripts/test-db.sh env)\"", returncode=2)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+        Base.metadata.create_all(bind=conn)
     yield
-    Base.metadata.drop_all(bind=engine)
 
 
 @pytest.fixture
-def client():
-    return TestClient(app)
+def db(_schema):
+    """A Session inside an outer transaction; every commit becomes a savepoint
+    release and the whole test is rolled back afterwards."""
+    conn = engine.connect()
+    outer = conn.begin()
+    session = Session(bind=conn, join_transaction_mode="create_savepoint")
+
+    def _override_get_db():
+        yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        yield session
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        session.close()
+        if outer.is_active:
+            outer.rollback()
+        conn.close()
 
 
 @pytest.fixture
-def db_session():
-    return TestingSessionLocal()
+def db_session(db):
+    """Alias kept for the v1 fixtures and tests."""
+    return db
+
+
+@pytest.fixture
+def client(db):
+    return TestClient(app, base_url="http://testserver", headers={"X-Kindling": "1"})
 
 
 @pytest.fixture

@@ -8,6 +8,7 @@ activity log row, instead of each router hand-rolling its own logging
 
 from typing import Optional
 from uuid import UUID
+
 from sqlalchemy.orm import Session
 
 from app.models import ActivityLog

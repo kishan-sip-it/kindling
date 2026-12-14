@@ -16,7 +16,8 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Column, String, Text, DateTime, ForeignKey, Enum as SAEnum, TypeDecorator, CHAR, Boolean, Boolean
+from sqlalchemy import CHAR, Boolean, Column, DateTime, ForeignKey, String, Text, TypeDecorator
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import relationship
 
 from app.database import Base

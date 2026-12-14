@@ -15,8 +15,9 @@ the concrete policy chosen and documented):
     lead, but cannot assign a lead to a different member.
 """
 
-from typing import Optional, Tuple, List
+from typing import List, Optional, Tuple
 from uuid import UUID
+
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 

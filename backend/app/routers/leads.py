@@ -8,21 +8,27 @@ rules live in services/lead_service.py.
 """
 
 import math
-from typing import Optional, List
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.database import get_db
-from app.models import User, LeadStatus
+from app.models import LeadStatus, User
 from app.schemas import (
-    LeadOut, LeadDetailOut, PaginatedLeads, LeadStatusUpdate, LeadAssignUpdate,
-    NoteCreate, NoteOut, ActivityOut,
+    ActivityOut,
+    LeadAssignUpdate,
+    LeadDetailOut,
+    LeadOut,
+    LeadStatusUpdate,
+    NoteCreate,
+    NoteOut,
+    PaginatedLeads,
 )
 from app.services import lead_service
-from app.services.lead_service import PermissionDenied, NotFound
-from app.auth import get_current_user
+from app.services.lead_service import NotFound, PermissionDenied
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
@@ -62,7 +68,7 @@ def list_leads(
 ):
     items, total = lead_service.list_leads(db, status_filter, assigned_to_id, search, page, page_size)
     return PaginatedLeads(
-        items=[_lead_out(l) for l in items],
+        items=[_lead_out(lead) for lead in items],
         total=total, page=page, page_size=page_size,
         total_pages=max(1, math.ceil(total / page_size)),
     )
@@ -73,7 +79,7 @@ def get_lead(lead_id: UUID, db: Session = Depends(get_db), _user: User = Depends
     try:
         lead = lead_service.get_lead_or_raise(db, lead_id)
     except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     return _lead_detail_out(lead)
 
 
@@ -83,9 +89,9 @@ def update_status(lead_id: UUID, payload: LeadStatusUpdate, db: Session = Depend
         lead = lead_service.get_lead_or_raise(db, lead_id)
         lead = lead_service.update_status(db, lead, payload.status, user)
     except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except PermissionDenied as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
     return _lead_out(lead)
 
 
@@ -95,9 +101,9 @@ def assign_lead(lead_id: UUID, payload: LeadAssignUpdate, db: Session = Depends(
         lead = lead_service.get_lead_or_raise(db, lead_id)
         lead = lead_service.assign_lead(db, lead, payload.assigned_to_id, user)
     except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except PermissionDenied as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
     return _lead_out(lead)
 
 
@@ -107,7 +113,7 @@ def add_note(lead_id: UUID, payload: NoteCreate, db: Session = Depends(get_db), 
         lead = lead_service.get_lead_or_raise(db, lead_id)
         note = lead_service.add_note(db, lead, payload.content, user)
     except NotFound as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
     except PermissionDenied as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
     return NoteOut(id=note.id, content=note.content, author_id=note.author_id, author_name=user.full_name, created_at=note.created_at)

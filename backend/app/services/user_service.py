@@ -2,11 +2,12 @@
 
 from typing import Optional
 from uuid import UUID
+
 from sqlalchemy.orm import Session
 
+from app.auth import hash_password, verify_password
 from app.models import User
 from app.schemas import UserCreate
-from app.auth import hash_password, verify_password
 
 
 class SelfDeactivationError(Exception):

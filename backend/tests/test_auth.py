@@ -56,7 +56,9 @@ def test_deactivated_user_cannot_log_in(client, admin_token, member_token, membe
 
     login = client.post("/api/auth/login", json={"email": "member@test.com", "password": "password123"})
     assert login.status_code == 403
-    assert "deactivated" in login.json()["detail"].lower()
+    body = login.json()
+    assert body["error"]["code"] == "forbidden"
+    assert "deactivated" in body["error"]["message"].lower()
 
 
 def test_deactivated_users_existing_token_is_rejected_immediately(client, admin_token, member_token, member_user):

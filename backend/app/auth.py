@@ -1,7 +1,7 @@
 """
 auth.py
 -------
-Password hashing (bcrypt via passlib) and JWT issuing/verification.
+Password hashing (bcrypt) and JWT issuing/verification (PyJWT).
 
 Kept deliberately dependency-light — this is the whole "auth layer" the
 assignment asks for: hash passwords, issue a signed token carrying the
@@ -10,29 +10,27 @@ use to enforce "must be logged in" / "must be admin" server-side (never
 trusting the client's claim of its own role).
 """
 
-import os
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Optional
 from uuid import UUID
 
+import bcrypt
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.models import User, UserRole
 
-SECRET_KEY = os.getenv("JWT_SECRET_KEY")
-if not SECRET_KEY:
-    raise RuntimeError("JWT_SECRET_KEY not set in environment — refusing to start with no signing key.")
+# Settings.load() already refused a missing or short (<32 bytes) key.
+SECRET_KEY = get_settings().jwt_secret_key
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 12  # 12 hours
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
-
-import bcrypt
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
@@ -43,7 +41,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def create_access_token(user_id: UUID, role: UserRole) -> str:
-    expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    expire = datetime.now(UTC) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {"sub": str(user_id), "role": role.value, "exp": expire}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -62,8 +60,8 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         user_id: Optional[str] = payload.get("sub")
         if user_id is None:
             raise credentials_exception
-    except JWTError:
-        raise credentials_exception
+    except jwt.PyJWTError:
+        raise credentials_exception from None
 
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:

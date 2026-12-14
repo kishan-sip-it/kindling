@@ -11,3 +11,5 @@ backend/.env
 
 # Node dependencies
 frontend/node_modules/
+.vercel
+.env*

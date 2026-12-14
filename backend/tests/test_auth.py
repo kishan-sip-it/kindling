@@ -44,10 +44,13 @@ def test_member_cannot_create_users(client, member_client):
 def test_admin_can_create_users(client, admin_client):
     resp = admin_client.post(
         "/api/users",
-        json={"email": "new@test.com", "full_name": "New Person", "password": "password123", "role": "member"},
+        json={"email": "new@test.com", "full_name": "New Person", "role": "member"},
     )
     assert resp.status_code == 201
-    assert resp.json()["email"] == "new@test.com"
+    body = resp.json()
+    assert body["user"]["email"] == "new@test.com"
+    # v2: the admin gets a one-time password instead of choosing one (spec §4.2 Team).
+    assert len(body["one_time_password"]) == 16
 
 
 def test_deactivated_user_cannot_log_in(client, admin_client, member_client, member_user):
@@ -69,7 +72,9 @@ def test_deactivated_users_existing_token_is_rejected_immediately(client, admin_
     admin_client.patch(f"/api/users/{member_user.id}/deactivate")
 
     resp = member_client.get("/api/leads")
-    assert resp.status_code == 403
+    # v2: deactivation also raises token_version, so the old cookie is
+    # rejected as an ended session (401) before the active check (spec §4.2 Team).
+    assert resp.status_code == 401
 
 
 def test_admin_cannot_deactivate_themselves(client, admin_client, admin_user):

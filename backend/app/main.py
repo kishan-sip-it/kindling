@@ -17,7 +17,20 @@ from sqlalchemy.orm import Session  # noqa: E402
 from app.database import get_db  # noqa: E402
 from app.deps import require_csrf  # noqa: E402
 from app.errors import install_error_handlers  # noqa: E402
-from app.routers import activities, auth, leads, me, notifications, pipeline, public, tasks, today, users  # noqa: E402
+from app.routers import (  # noqa: E402
+    activities,
+    audit,
+    auth,
+    leads,
+    me,
+    notifications,
+    pipeline,
+    public,
+    tasks,
+    today,
+    users,
+    workspace,
+)
 from app.security import dbguard  # noqa: E402
 
 VERSION = "2.0.0"
@@ -64,6 +77,8 @@ def create_app() -> FastAPI:
     app.include_router(today.router)
     app.include_router(pipeline.router)
     app.include_router(notifications.router)
+    app.include_router(workspace.router)
+    app.include_router(audit.router)
 
     @app.get("/api/health")
     def health_check(deep: bool = False, db: Session = Depends(get_db)):

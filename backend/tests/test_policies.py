@@ -142,3 +142,28 @@ def test_create_task_for():
     assert policies.can_create_task_for(MEMBER, MEMBER.id) is True
     assert policies.can_create_task_for(MEMBER, str(MEMBER.id)) is True
     assert policies.can_create_task_for(MEMBER, OTHER.id) is False
+
+
+def _person(role, active=True):
+    return SimpleNamespace(id=uuid.uuid4(), role=role, is_active=active)
+
+
+@pytest.mark.parametrize(
+    ("target", "new_role", "new_active", "others", "blocked"),
+    [
+        (_person("admin"), "member", None, 0, True),
+        (_person("admin"), None, False, 0, True),
+        (_person("admin"), "member", None, 1, False),
+        (_person("admin"), "admin", None, 0, False),
+        (_person("admin"), None, None, 0, False),
+        (_person("member"), "member", False, 0, False),
+        (_person("admin", active=False), "member", None, 0, False),
+    ],
+)
+def test_leaves_no_admin(target, new_role, new_active, others, blocked):
+    assert policies.leaves_no_admin(target, new_role, new_active, others) is blocked
+
+
+def test_team_management_is_admin_only():
+    assert policies.can_manage_team(ADMIN) and not policies.can_manage_team(MEMBER)
+    assert policies.team_fields_visible(ADMIN) and not policies.team_fields_visible(MEMBER)

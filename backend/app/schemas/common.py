@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Annotated, Any, Dict, Optional
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, EmailStr, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, EmailStr, Field
 from pydantic_core import PydanticCustomError
 
 from app.models import UserRole
@@ -83,20 +83,3 @@ class PasswordChange(BaseModel):
 
 class OkOut(BaseModel):
     ok: bool = True
-
-
-class UserCreate(BaseModel):
-    email: Email
-    full_name: str
-    password: str = Field(min_length=8, max_length=72)  # bcrypt reads at most 72 bytes
-    role: UserRole = UserRole.member
-
-
-class UserOut(BaseModel):
-    id: UUID
-    email: EmailStr
-    full_name: str
-    role: UserRole
-    is_active: bool
-
-    model_config = ConfigDict(from_attributes=True)

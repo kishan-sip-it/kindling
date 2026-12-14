@@ -5,6 +5,7 @@ leads.py    leads, list filters and counts
 activities.py timeline and activities
 tasks.py    follow-up tasks
 home.py     Today, pipeline and notifications
+team.py     team admin, workspace settings and audit
 Everything is re-exported here, so `from app.schemas import X` keeps working.
 """
 
@@ -25,8 +26,6 @@ from app.schemas.common import (
     OkOut,
     PasswordChange,
     UserBrief,
-    UserCreate,
-    UserOut,
     WorkspaceBrief,
     user_brief,
 )
@@ -70,14 +69,30 @@ from app.schemas.tasks import (
     TaskUpdate,
     task_out,
 )
+from app.schemas.team import (
+    AuditEventOut,
+    AuditListOut,
+    DeactivateOut,
+    DeactivateRequest,
+    FormKeyOut,
+    InviteOut,
+    OneTimePasswordOut,
+    TeamUserOut,
+    UserInvite,
+    UserUpdate,
+    WorkspaceOut,
+    WorkspaceUpdate,
+)
 
 __all__ = [
     "ActivityCreate", "ActivityUpdate", "AuthResult", "DuplicateOut", "Email", "LeadAssignUpdate",
     "LeadCounts", "LeadCreate", "LeadCreated", "LeadDetailOut", "LeadFilters", "LeadListOut", "LeadOut",
     "LeadStatusOut", "LeadStatusUpdate", "LeadUpdate", "LoginRequest", "MeOut", "MeUpdate", "NoteCreate",
     "NoteOut", "OkOut", "PasswordChange", "PublicLeadCreate", "RelatedOut", "TimelineOut", "UserBrief",
-    "UserCreate", "UserOut", "WorkspaceBrief", "duplicate_out", "lead_fields", "lead_out", "user_brief",
+    "WorkspaceBrief", "duplicate_out", "lead_fields", "lead_out", "user_brief",
     "NotificationListOut", "NotificationOut", "NotificationRead", "PipelineColumn", "TodayKpis", "TodayOut",
     "UnreadCountOut", "WaitingLeadOut", "TaskComplete", "TaskCreate", "TaskLead", "TaskListOut", "TaskOut",
     "TaskSnooze", "TaskUpdate", "task_brief", "task_out", "NextTaskIn",
+    "AuditEventOut", "AuditListOut", "DeactivateOut", "DeactivateRequest", "FormKeyOut", "InviteOut",
+    "OneTimePasswordOut", "TeamUserOut", "UserInvite", "UserUpdate", "WorkspaceOut", "WorkspaceUpdate",
 ]

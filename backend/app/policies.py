@@ -96,3 +96,28 @@ def can_edit_task(user: Any, task: Any) -> bool:
     """Edit, complete, reopen, snooze or delete: admins any task; members
     the ones assigned to them or ones they created."""
     return is_admin(user) or _same(task.assignee_id, user.id) or _same(task.created_by_id, user.id)
+
+
+def can_manage_team(user: Any) -> bool:
+    """Team admin, workspace settings, form key and audit (spec §5)."""
+    return is_admin(user)
+
+
+def team_fields_visible(user: Any) -> bool:
+    """Admins see email, last login and workload on the team list; members
+    only name, role and active."""
+    return is_admin(user)
+
+
+def leaves_no_admin(target: Any, new_role: str | None, new_active: bool | None, other_active_admins: int) -> bool:
+    """True when changing `target` (role and/or active) would leave the
+    workspace without an active admin. `other_active_admins` counts the
+    active admins besides `target`."""
+    if other_active_admins > 0:
+        return False
+    was_admin = is_admin(target) and bool(getattr(target, "is_active", False))
+    if not was_admin:
+        return False
+    role = new_role if new_role is not None else target.role
+    active = new_active if new_active is not None else target.is_active
+    return not (role == ADMIN and active)

@@ -18,6 +18,7 @@ EXPRESSION_INDEXES = {
     "ix_notes_lead_created": "notes",
     "ix_activity_log_lead_created": "activity_log",
     "ix_leads_ws_created": "leads",
+    "ix_audit_events_ws_created": "audit_events",
 }
 
 
@@ -208,3 +209,21 @@ def test_0003_downgrade_drops_demo_rows_first(migr_url):
         assert c.execute(text("select count(*) from leads")).scalar() == 2
     assert "workspaces" not in inspect(eng).get_table_names()
     assert "workspace_id" not in {col["name"] for col in inspect(eng).get_columns("leads")}
+
+
+def test_0004_user_defaults_for_v1_rows(migr_url):
+    """Existing and v1-inserted users get the 0004 server defaults; the new tables exist."""
+    eng = fresh_db(migr_url)
+    ids = load_prod_shape(eng)
+    cfg = alembic_cfg(migr_url)
+    command.stamp(cfg, "0001_baseline")
+    command.upgrade(cfg, "head")
+    with eng.connect() as c:
+        row = c.execute(text(
+            "select token_version, must_change_password, last_login_at, timezone, calendar_token_hash, "
+            "password_login_enabled, prefs from users where id = :i"), {"i": ids["ava"]}).one()
+        assert tuple(row) == (0, False, None, "Asia/Kolkata", None, True, {})
+    assert {"rate_limits", "app_meta", "audit_events"} <= set(inspect(eng).get_table_names())
+    command.downgrade(cfg, "0003_workspaces")
+    assert not {"rate_limits", "app_meta", "audit_events"} & set(inspect(eng).get_table_names())
+    assert "token_version" not in {col["name"] for col in inspect(eng).get_columns("users")}

@@ -15,13 +15,13 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import ActivityLog, Lead, Note, User
+from app.models import ActivityLog, AuditEvent, Lead, Note, User
 
 if TYPE_CHECKING:
     from app.deps import Ctx
 
-# Later tasks append their tenant models (Task, Notification, Tag, SavedView, AuditEvent).
-TENANT_MODELS: tuple[type, ...] = (User, Lead, Note, ActivityLog)
+# Later tasks append their tenant models (Task, Notification, Tag, SavedView).
+TENANT_MODELS: tuple[type, ...] = (User, Lead, Note, ActivityLog, AuditEvent)
 
 M = TypeVar("M")
 

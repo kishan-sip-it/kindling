@@ -7,6 +7,7 @@ from app.errors import AppError
 from app.models import Lead, Workspace
 from app.scoping import get_or_404, scoped
 from app.workspace_settings import DEFAULTS, read_settings, validate_patch
+from tests.conftest import client_for
 from tests.factories import make_lead, make_user, make_workspace
 
 
@@ -42,37 +43,38 @@ def test_ctx_properties_and_require_admin(db):
     assert e.value.status == 403 and e.value.code == "admin_only"
 
 
-def test_foreign_workspace_lead_is_404_over_http(client, db):
-    from app.auth import create_access_token
-
+def test_foreign_workspace_lead_is_404_over_http(db):
     a, b = make_workspace(db, "a"), make_workspace(db, "b")
     user = make_user(db, a, role="admin")
     lb = make_lead(db, b)
-    token = create_access_token(user.id, user.role, user.workspace_id)
-    headers = {"Authorization": f"Bearer {token}"}
-    r = client.get(f"/api/leads/{lb.id}", headers=headers)
+    client = client_for(user)
+    r = client.get(f"/api/leads/{lb.id}")
     assert r.status_code == 404 and r.json()["error"]["code"] == "lead_not_found"
-    assert client.patch(f"/api/leads/{lb.id}/status", json={"status": "won"}, headers=headers).status_code == 404
-    listed = client.get("/api/leads", headers=headers).json()
+    assert client.patch(f"/api/leads/{lb.id}/status", json={"status": "won"}).status_code == 404
+    listed = client.get("/api/leads").json()
     assert str(lb.id) not in {item["id"] for item in listed["items"]}
-    users = client.get("/api/users", headers=headers).json()
+    users = client.get("/api/users").json()
     assert {u["id"] for u in users} == {str(user.id)}
     other = make_user(db, b)
-    r = client.patch(f"/api/users/{other.id}/deactivate", headers=headers)
+    r = client.patch(f"/api/users/{other.id}/deactivate")
     assert r.status_code == 404 and r.json()["error"]["code"] == "user_not_found"
     la = make_lead(db, a)
-    r = client.patch(f"/api/leads/{la.id}/assign", json={"assigned_to_id": str(other.id)}, headers=headers)
+    r = client.patch(f"/api/leads/{la.id}/assign", json={"assigned_to_id": str(other.id)})
     assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_assignee"
-    assert client.get(f"/api/leads/{la.id}", headers=headers).json()["assigned_to_id"] is None
+    assert client.get(f"/api/leads/{la.id}").json()["assigned_to_id"] is None
 
 
-def test_token_for_another_workspace_is_rejected(client, db):
-    from app.auth import create_access_token
+def test_token_for_another_workspace_is_rejected(db):
+    import jwt
+
+    from app.config import get_settings
+    from app.security.sessions import decode_token, issue_token
 
     a, b = make_workspace(db, "a"), make_workspace(db, "b")
     user = make_user(db, a, role="admin")
-    token = create_access_token(user.id, user.role, b.id)
-    r = client.get("/api/leads", headers={"Authorization": f"Bearer {token}"})
+    claims = {**decode_token(issue_token(user)), "ws": str(b.id)}
+    token = jwt.encode(claims, get_settings().jwt_secret_key, algorithm="HS256")
+    r = client_for(user, token=token).get("/api/leads")
     assert r.status_code == 401 and r.json()["error"]["code"] == "not_authenticated"
 
 

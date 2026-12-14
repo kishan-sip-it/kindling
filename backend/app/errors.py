@@ -43,12 +43,20 @@ _STATUS_CODES = {
 class AppError(Exception):
     """Raise from services/routers for an expected failure with a stable code."""
 
-    def __init__(self, status: int, code: str, message: str, field: str | None = None):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        field: str | None = None,
+        headers: dict[str, str] | None = None,
+    ):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
         self.field = field
+        self.headers = headers
 
 
 def get_request_id(request: Request) -> str:
@@ -117,7 +125,7 @@ def _validation_field(loc: tuple[Any, ...] | list[Any]) -> str | None:
 
 
 async def _app_error_handler(request: Request, exc: AppError) -> JSONResponse:
-    return error_response(request, exc.status, exc.code, exc.message, exc.field)
+    return error_response(request, exc.status, exc.code, exc.message, exc.field, headers=exc.headers)
 
 
 async def _validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

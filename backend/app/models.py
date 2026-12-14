@@ -26,6 +26,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     TypeDecorator,
@@ -38,6 +39,7 @@ from sqlalchemy.orm import relationship
 from app.db_base import Base
 
 MAIN_WORKSPACE_ID = "00000000-0000-4000-8000-000000000001"
+DEFAULT_TIMEZONE = "Asia/Kolkata"
 
 
 def utcnow() -> datetime:
@@ -126,6 +128,16 @@ class User(Base):
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
+    # Migration 0004. Server defaults keep v1 inserts valid during cutover (spec §3.1).
+    # A session token is valid only while its `tv` claim equals token_version.
+    token_version = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    must_change_password = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
+    timezone = Column(String(64), nullable=False, default=DEFAULT_TIMEZONE, server_default=DEFAULT_TIMEZONE)
+    calendar_token_hash = Column(CHAR(64), nullable=True, unique=True)
+    password_login_enabled = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    prefs = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+
     assigned_leads = relationship("Lead", back_populates="assigned_to", foreign_keys="Lead.assigned_to_id")
 
 
@@ -183,6 +195,39 @@ class ActivityLog(Base):
     actor = relationship("User")
 
 
+class AuditEvent(Base):
+    """Admin actions in a workspace (Team page audit list). services/audit.py writes these."""
+
+    __tablename__ = "audit_events"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = Column(GUID(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    actor_id = Column(GUID(), ForeignKey("users.id"), nullable=True)
+    action = Column(String(40), nullable=False)
+    target_user_id = Column(CHAR(36), nullable=True)
+    meta = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+
+
+class RateLimit(Base):
+    """Fixed-window counters (security/ratelimit.py). Not a tenant table."""
+
+    __tablename__ = "rate_limits"
+
+    key = Column(String(200), primary_key=True)  # "<scope>:<sha256 hex>", never over 200 chars
+    window_start = Column(DateTime(timezone=True), nullable=False)
+    count = Column(Integer, nullable=False)
+
+
+class AppMeta(Base):
+    """Database-wide facts, such as db_env for the wrong-database guard. Not a tenant table."""
+
+    __tablename__ = "app_meta"
+
+    key = Column(String(64), primary_key=True)
+    value = Column(String(200), nullable=False)
+
+
 # Expression and DESC indexes (migration 0002). alembic/env.py skips these by
 # name in autogenerate/check; tests/test_migrations.py asserts them in pg_indexes.
 Index("ux_users_email_lower", func.lower(User.email), unique=True)
@@ -197,6 +242,9 @@ Index("ix_leads_ws_status", Lead.workspace_id, Lead.status)
 Index("ix_leads_ws_assigned", Lead.workspace_id, Lead.assigned_to_id)
 Index("ix_users_workspace_id", User.workspace_id)
 
+# Migration 0004 (DESC, so skipped by alembic check like the ones above).
+Index("ix_audit_events_ws_created", AuditEvent.workspace_id, AuditEvent.created_at.desc())
+
 EXPRESSION_INDEX_NAMES = frozenset(
     {
         "ux_users_email_lower",
@@ -205,5 +253,6 @@ EXPRESSION_INDEX_NAMES = frozenset(
         "ix_notes_lead_created",
         "ix_activity_log_lead_created",
         "ix_leads_ws_created",
+        "ix_audit_events_ws_created",
     }
 )

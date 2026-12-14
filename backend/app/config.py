@@ -15,6 +15,8 @@ from typing import Literal, get_args
 
 AppEnv = Literal["development", "test", "preview", "production"]
 _APP_ENVS: tuple[str, ...] = get_args(AppEnv)
+# Environments that run over plain http on a developer machine or in tests.
+LOCAL_ENVS = ("development", "test")
 
 
 def load_env_file_in_development() -> None:
@@ -32,6 +34,9 @@ class Settings:
     jwt_secret_key: str
     app_env: AppEnv
     cron_secret: str | None
+    # Multiplies every rate limit. RATE_LIMIT_SCALE is honoured only in
+    # test/development (the E2E server uses 100); elsewhere it is always 1.
+    rate_limit_scale: float = 1.0
 
     @classmethod
     def load(cls) -> "Settings":
@@ -50,12 +55,24 @@ class Settings:
         if app_env not in _APP_ENVS:
             raise RuntimeError(f"APP_ENV must be one of {', '.join(_APP_ENVS)}")
 
+        rate_limit_scale = 1.0
+        if app_env in LOCAL_ENVS:
+            raw_scale = (os.getenv("RATE_LIMIT_SCALE") or "").strip()
+            if raw_scale:
+                try:
+                    rate_limit_scale = float(raw_scale)
+                except ValueError:
+                    raise RuntimeError("RATE_LIMIT_SCALE must be a number") from None
+                if rate_limit_scale <= 0:
+                    raise RuntimeError("RATE_LIMIT_SCALE must be greater than 0")
+
         return cls(
             database_url=database_url,
             database_url_unpooled=(os.getenv("DATABASE_URL_UNPOOLED") or "").strip() or None,
             jwt_secret_key=jwt_secret_key,
             app_env=app_env,  # type: ignore[arg-type]
             cron_secret=os.getenv("CRON_SECRET") or None,
+            rate_limit_scale=rate_limit_scale,
         )
 
 

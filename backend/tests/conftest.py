@@ -47,8 +47,20 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app.database import engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models import User  # noqa: E402
+from app.security.sessions import cookie_name, issue_token  # noqa: E402
 from tests.factories import main_workspace, make_user  # noqa: E402
 from tests.migration_helpers import alembic_cfg, fresh_db  # noqa: E402
+
+
+def client_for(user: User, token: str | None = None) -> TestClient:
+    """A client signed in as `user`: session cookie (a fresh token unless one
+    is given) and the X-Kindling header. Needs the `db` fixture to be active."""
+    c = TestClient(app, base_url="http://testserver", headers={"X-Kindling": "1"})
+    # Same domain the jar records for Set-Cookie from http://testserver, so a
+    # renewed or cleared cookie replaces this one instead of sitting beside it.
+    c.cookies.set(cookie_name(), token or issue_token(user), domain="testserver.local", path="/")
+    return c
 
 
 @pytest.fixture(scope="session")
@@ -118,12 +130,10 @@ def member_user(db_session):
 
 
 @pytest.fixture
-def admin_token(client, admin_user):
-    resp = client.post("/api/auth/login", json={"email": "admin@test.com", "password": "password123"})
-    return resp.json()["access_token"]
+def admin_client(admin_user):
+    return client_for(admin_user)
 
 
 @pytest.fixture
-def member_token(client, member_user):
-    resp = client.post("/api/auth/login", json={"email": "member@test.com", "password": "password123"})
-    return resp.json()["access_token"]
+def member_client(member_user):
+    return client_for(member_user)

@@ -5,8 +5,8 @@ import io
 from sqlalchemy import select
 
 from app import cli
-from app.auth import verify_password
 from app.models import MAIN_WORKSPACE_ID, User
+from app.security.passwords import verify_password
 
 PASSWORD = "correct-horse-battery-9"
 
@@ -41,3 +41,11 @@ def test_create_admin_refuses_existing_email_and_unknown_workspace(db, monkeypat
                      "--password-stdin"], session=db) == 1
     out = capsys.readouterr()
     assert PASSWORD not in out.out and PASSWORD not in out.err
+
+
+def test_create_admin_refuses_common_password(db, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO("password123\n"))
+    code = cli.main(["create-admin", "--email", "c@example.com", "--name", "C", "--workspace", "main",
+                     "--password-stdin"], session=db)
+    assert code == 1
+    assert "password123" not in capsys.readouterr().err

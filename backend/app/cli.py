@@ -4,6 +4,11 @@
       Creates an active admin. The password comes from getpass, or from one
       line of stdin with --password-stdin (CI/E2E). It is never printed or logged.
 
+  mark-db --env preview
+      Writes app_meta.db_env = 'preview' for the wrong-database guard
+      (spec §6.2.10). Refuses when the `main` workspace has any user or lead,
+      so it can never mark a database that holds real data.
+
 The database is the one in DATABASE_URL, exactly as for the API.
 """
 
@@ -17,8 +22,6 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-
-MIN_PASSWORD_LENGTH = 10
 
 
 def _read_password(from_stdin: bool) -> str:
@@ -42,8 +45,11 @@ def _create_admin(db: Session, args: argparse.Namespace) -> int:
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 1
-    if len(password) < MIN_PASSWORD_LENGTH:
-        print(f"The password needs at least {MIN_PASSWORD_LENGTH} characters.", file=sys.stderr)
+    from app.security.passwords import PASSWORD_MESSAGES, password_problem
+
+    problem = password_problem(password)
+    if problem:
+        print(PASSWORD_MESSAGES[problem], file=sys.stderr)
         return 1
     name = args.name.strip()
     if not name:
@@ -59,6 +65,17 @@ def _create_admin(db: Session, args: argparse.Namespace) -> int:
     return 0
 
 
+def _mark_db(db: Session, args: argparse.Namespace) -> int:
+    from app.services import meta_service
+
+    if meta_service.main_workspace_has_data(db):
+        print("Refusing: the main workspace has users or leads, so this database holds real data.", file=sys.stderr)
+        return 1
+    meta_service.set_db_env(db, args.env)
+    print(f"Marked this database as {args.env}.")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Kindling owner commands.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -69,6 +86,10 @@ def _parser() -> argparse.ArgumentParser:
     admin.add_argument("--workspace", required=True, help="Workspace slug, usually main.")
     admin.add_argument("--password-stdin", action="store_true", help="Read the password from one line of stdin.")
     admin.set_defaults(handler=_create_admin)
+
+    mark = sub.add_parser("mark-db", help="Mark this database for the wrong-database guard.")
+    mark.add_argument("--env", required=True, choices=["preview"])
+    mark.set_defaults(handler=_mark_db)
     return parser
 
 

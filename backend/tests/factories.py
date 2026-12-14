@@ -5,8 +5,8 @@ import uuid
 
 from sqlalchemy.orm import Session
 
-from app.auth import hash_password
 from app.models import MAIN_WORKSPACE_ID, Lead, User, Workspace
+from app.security.passwords import hash_password
 
 _counter = iter(range(1, 10**9))
 

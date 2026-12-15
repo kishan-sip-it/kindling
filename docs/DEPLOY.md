@@ -17,6 +17,25 @@ Commands below run from `backend/` with the virtualenv active. Use the
 **direct (unpooled)** Neon URL for Alembic and `verify_schema.py`. Never paste
 a URL into a shell history you share, and never commit one.
 
+## Preview status (done 2026-12-15)
+
+Steps 2–4 are done for the **preview only**:
+
+- Vercel project `kindling-app` (scope `kishan11`) exists, linked to
+  `kishan-sip-it/kindling`. Pushes to `v2` build previews.
+- Neon database `kindling-preview-db` (Vercel Marketplace, free) is connected
+  to the **Preview** environment of `kindling-app` only. It is migrated to
+  head and marked `preview`. It holds no production data.
+- Preview env vars (branch `v2`): `APP_ENV=preview`, `JWT_SECRET_KEY` and
+  `CRON_SECRET` (random, sensitive). `DATABASE_URL` and
+  `DATABASE_URL_UNPOOLED` come from the Neon integration.
+- The **Production** scope of `kindling-app` is empty. `kindling` and
+  `kindling-api` are untouched.
+- Stable preview URL: `https://kindling-app-git-v2-kishan11.vercel.app`.
+  Vercel Authentication is on: sign in to Vercel to open it.
+
+What is left for the owner: step 6 (review) and step 7 (cutover).
+
 ---
 
 ## Step 2. New Vercel project — owner runs, after approval

@@ -25,9 +25,11 @@ export function MonthBars({ rows, currency }: { rows: MonthRow[]; currency: stri
               to={`/leads?${row.filter}`}
               className="flex h-full flex-col items-stretch justify-end gap-1 rounded-ctl px-0.5 pb-0.5 hover:bg-sunken"
             >
-              <svg aria-hidden className="block w-full flex-1" preserveAspectRatio="none" viewBox="0 0 10 100">
-                <rect x="0" y={100 - pct} width="10" height={pct} rx="1" fill="var(--ember)" />
-              </svg>
+              <span aria-hidden className="relative block min-h-0 w-full flex-1">
+                <svg className="absolute inset-0 h-full w-full" preserveAspectRatio="none" viewBox="0 0 10 100">
+                  <rect x="0" y={100 - pct} width="10" height={pct} rx="1" fill="var(--ember)" />
+                </svg>
+              </span>
               {/* Name from the screen-reader text; the short visible month is hidden from it. */}
               <span className="sr-only">{`${monthLabel(row.month, "long")}: ${row.count} won, ${formatMoney(row.value, currency)}`}</span>
               <span aria-hidden className="truncate text-center text-[11px] text-ink-3">

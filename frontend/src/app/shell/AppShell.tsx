@@ -7,6 +7,7 @@ import { Outlet } from "react-router-dom";
 import { toast } from "sonner";
 import { useMe } from "../../lib/useMe";
 import { useShortcuts } from "../../lib/useShortcuts";
+import { CommandPalette } from "./CommandPalette";
 import { ProgressLine } from "./ProgressLine";
 import { Rail } from "./Rail";
 import { SandboxBanner } from "./SandboxBanner";
@@ -53,8 +54,7 @@ export function AppShell() {
     return () => window.removeEventListener(SHORTCUTS_EVENT, open);
   }, []);
 
-  // ⌘K / Ctrl-K is not a single-key shortcut, so it stays on (WCAG 2.1.4).
-  useShortcuts({ "mod+k": actions.openPalette });
+  // ⌘K / Ctrl-K lives in CommandPalette; it is not a single-key shortcut, so it stays on (WCAG 2.1.4).
   useShortcuts(
     {
       "/": actions.search,
@@ -95,6 +95,7 @@ export function AppShell() {
       </div>
       <TabBar className="md:hidden" />
       <ShortcutSheet open={sheetOpen} onOpenChange={setSheetOpen} />
+      <CommandPalette />
     </div>
   );
 }

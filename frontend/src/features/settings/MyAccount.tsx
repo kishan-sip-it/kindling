@@ -171,6 +171,25 @@ function Preferences({ me }: { me: Me }) {
         onChange={(value) => save.mutate({ prefs: { notifications: value } })}
       />
       <Switch
+        label="Desktop alerts"
+        hint="Also show new notifications as browser alerts while Kindling is open in a tab."
+        checked={prefs.browser_alerts === true}
+        onChange={async (value) => {
+          if (value) {
+            if (typeof Notification === "undefined") {
+              toast.error("This browser can't show alerts.");
+              return;
+            }
+            const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+            if (permission !== "granted") {
+              toast.error("Alerts are blocked. Allow notifications for this site in your browser settings.");
+              return;
+            }
+          }
+          save.mutate({ prefs: { browser_alerts: value } });
+        }}
+      />
+      <Switch
         label="Keyboard shortcuts"
         hint="Single keys like c, t and g t. Turn off if you use a screen reader or voice control."
         checked={prefs.shortcuts !== false}

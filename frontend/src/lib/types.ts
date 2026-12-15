@@ -29,6 +29,8 @@ export interface UserPrefs {
   theme?: "system" | "light" | "dark";
   shortcuts?: boolean;
   notifications?: boolean;
+  /** Browser notifications for new bell items while a tab is open (opt-in). */
+  browser_alerts?: boolean;
   [key: string]: unknown;
 }
 

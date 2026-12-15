@@ -6,7 +6,7 @@ import { NavLink } from "react-router-dom";
 import { useSignedInMe } from "../../lib/useMe";
 import { cn } from "../../ui/cn";
 import { FlameMark } from "../../ui/FlameMark";
-import { Bell } from "./Bell";
+import { NotificationBell } from "./NotificationBell";
 import { NAV, badgeLabel, useNavBadges } from "./nav";
 import { NewMenu } from "./NewMenu";
 import { UserMenu } from "./UserMenu";
@@ -92,7 +92,7 @@ export function Rail({ className }: { className?: string }) {
 
       <div className="flex flex-col items-center gap-1 border-t border-line px-2 py-3 xl:items-stretch xl:px-3">
         <div className="flex xl:px-1">
-          <Bell side="right" />
+          <NotificationBell side="right" />
         </div>
         <div className="hidden xl:block">
           <UserMenu />

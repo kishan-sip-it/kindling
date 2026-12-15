@@ -5,7 +5,7 @@ import { useSignedInMe } from "../../lib/useMe";
 import { cn } from "../../ui/cn";
 import { FlameMark } from "../../ui/FlameMark";
 import { IconButton } from "../../ui/IconButton";
-import { Bell } from "./Bell";
+import { NotificationBell } from "./NotificationBell";
 import { UserMenu } from "./UserMenu";
 import { useShellActions } from "./useShellActions";
 
@@ -22,7 +22,7 @@ export function TopBar({ className }: { className?: string }) {
         </span>
       </Link>
       <IconButton label="Search leads" icon={<Search aria-hidden className="size-5" strokeWidth={1.75} />} onClick={search} />
-      <Bell side="bottom" />
+      <NotificationBell side="bottom" />
       <UserMenu compact />
     </header>
   );

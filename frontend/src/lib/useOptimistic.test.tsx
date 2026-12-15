@@ -109,4 +109,26 @@ describe("useOptimistic", () => {
     expect(await screen.findByText(/Couldn't save/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
+
+  it("removes a key that was not cached before the patch on a 409", async () => {
+    server.use(
+      http.patch(`${API}/leads/L2/status`, () =>
+        HttpResponse.json({ error: { code: "conflict", message: "Changed.", field: null }, request_id: "r" }, { status: 409 }),
+      ),
+    );
+    const client = makeClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <Providers client={client}>{children}</Providers>;
+    const { result } = renderHook(
+      () =>
+        useOptimistic<Vars>({
+          mutationFn: (v) => api.patch(`/api/leads/${v.id}/status`, { status: v.to }),
+          patches: (v) => [{ key: qk.lead(v.id), update: (old) => ({ ...(old as object), status: v.to }) }],
+        }),
+      { wrapper },
+    );
+    act(() => result.current.mutate({ id: "L2", from: "new", to: "qualified" }));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(client.getQueryData(qk.lead("L2"))).toBeUndefined();
+    expect(client.getQueryCache().find({ queryKey: qk.lead("L2"), exact: true })).toBeUndefined();
+  });
 });

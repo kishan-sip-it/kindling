@@ -48,4 +48,38 @@ describe("useShortcuts", () => {
     press("k", document.body, { ctrlKey: true });
     expect(palette).toHaveBeenCalledTimes(1);
   });
+
+  it("ignores Shift (except ?) and keys pressed while a dialog is open", () => {
+    const newLead = vi.fn();
+    const help = vi.fn();
+    const today = vi.fn();
+    const palette = vi.fn();
+    renderHook(() => useShortcuts({ c: newLead, "?": help, "g t": today, "mod+k": palette }));
+
+    press("C", document.body, { shiftKey: true });
+    press("k", document.body, { ctrlKey: true, shiftKey: true });
+    expect(newLead).not.toHaveBeenCalled();
+    expect(palette).not.toHaveBeenCalled();
+    press("?", document.body, { shiftKey: true });
+    expect(help).toHaveBeenCalledTimes(1);
+
+    const { getByRole, unmount } = render(
+      <div role="dialog" data-state="open" aria-label="Edit lead">
+        <button type="button">Save</button>
+      </div>,
+    );
+    press("c", getByRole("button", { name: "Save" }));
+    press("g");
+    press("t");
+    press("?", document.body, { shiftKey: true });
+    expect(newLead).not.toHaveBeenCalled();
+    expect(today).not.toHaveBeenCalled();
+    expect(help).toHaveBeenCalledTimes(1);
+    press("k", document.body, { ctrlKey: true });
+    expect(palette).toHaveBeenCalledTimes(1);
+
+    unmount();
+    press("c");
+    expect(newLead).toHaveBeenCalledTimes(1);
+  });
 });

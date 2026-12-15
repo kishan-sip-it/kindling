@@ -27,7 +27,7 @@ export function Sheet({ open, onOpenChange, title, description, side = "auto", c
   return (
     <RD.Root open={open} onOpenChange={onOpenChange}>
       <RD.Portal>
-        <RD.Overlay className="fixed inset-0 z-40 bg-ink/40" />
+        <RD.Overlay className="fixed inset-0 z-40 bg-scrim" />
         <RD.Content className={cn("pop fixed z-50 flex flex-col border-line bg-surface", SIDES[side], className)}>
           <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-3">
             <div>

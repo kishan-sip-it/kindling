@@ -57,7 +57,12 @@ export function useOptimistic<TVars, TData = unknown>(options: UseOptimisticOpti
     },
     onError: (error, run, context) => {
       // Restore in reverse so a key patched twice ends at its first snapshot.
-      for (const [key, value] of [...(context?.snapshot ?? [])].reverse()) queryClient.setQueryData(key, value);
+      // A key that was not cached before the patch is removed: TanStack ignores
+      // setQueryData(key, undefined), and 401/409 skip the onSettled refetch.
+      for (const [key, value] of [...(context?.snapshot ?? [])].reverse()) {
+        if (value === undefined) queryClient.removeQueries({ queryKey: key, exact: true });
+        else queryClient.setQueryData(key, value);
+      }
       if (isApiError(error)) {
         // 401: api.ts already called the unauthorized handler (sign-in redirect + toast).
         if (error.status === 401 || error.code === "password_change_required") return;

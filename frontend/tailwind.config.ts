@@ -21,6 +21,7 @@ export default {
         ember: { DEFAULT: v("ember"), ink: v("ember-ink"), soft: v("ember-soft") },
         danger: v("danger"),
         focus: v("focus"),
+        scrim: v("scrim"),
         stage: {
           new: stage("new"),
           contacted: stage("contacted"),

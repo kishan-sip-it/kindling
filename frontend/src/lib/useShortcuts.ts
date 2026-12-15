@@ -1,6 +1,7 @@
 // Keyboard shortcuts (spec §7.0). Keys: "c", "?", "/", sequences "g t", and
 // "mod+k" (⌘ on macOS, Ctrl elsewhere). Single-key shortcuts never fire while
-// typing in a field (WCAG 2.1.4) and all of them stop when `enabled` is false.
+// typing in a field (WCAG 2.1.4), with Shift held (except "?"), or while a
+// dialog, sheet or popover is open; all of them stop when `enabled` is false.
 import { useEffect, useRef } from "react";
 
 export type ShortcutMap = Record<string, () => void>;
@@ -17,6 +18,13 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     return !["checkbox", "radio", "button", "submit", "reset", "range", "color"].includes(type);
   }
   return false;
+}
+
+const OPEN_LAYER = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], dialog[open]';
+
+/** True while a Radix dialog / sheet / popover (or a native <dialog>) is open. */
+export function isLayerOpen(): boolean {
+  return document.querySelector(OPEN_LAYER) !== null;
 }
 
 export function useShortcuts(map: ShortcutMap, opts: { enabled?: boolean } = {}): void {
@@ -36,7 +44,7 @@ export function useShortcuts(map: ShortcutMap, opts: { enabled?: boolean } = {})
       const mod = event.metaKey || event.ctrlKey;
 
       if (mod) {
-        if (event.altKey) return;
+        if (event.altKey || event.shiftKey) return;
         const handler = shortcuts[`mod+${key}`];
         if (handler) {
           event.preventDefault();
@@ -45,8 +53,13 @@ export function useShortcuts(map: ShortcutMap, opts: { enabled?: boolean } = {})
         return;
       }
       if (event.altKey || isTypingTarget(event.target)) return;
-
       const typed = event.key === "?" ? "?" : key;
+      // "C" is not "c"; "?" needs Shift on most layouts.
+      if (event.shiftKey && typed !== "?") return;
+      if (isLayerOpen()) {
+        pending = null;
+        return;
+      }
       if (pending && Date.now() - pendingAt < SEQUENCE_MS) {
         const handler = shortcuts[`${pending} ${typed}`];
         pending = null;

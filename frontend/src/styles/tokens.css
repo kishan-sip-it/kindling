@@ -15,6 +15,9 @@
   --danger: #be123c;
   --focus: #c2410c;
   --shadow-pop: 0 8px 24px rgb(31 26 23 / 0.12), 0 1px 3px rgb(31 26 23 / 0.08);
+  /* Dim layer behind dialogs and sheets. A full colour, not ink + an opacity
+     modifier: Tailwind cannot add alpha to a plain var() colour. */
+  --scrim: rgb(31 26 23 / 0.4);
 
   /* Stage dot / pill background / pill text (text pairs ≥ 4.5:1). */
   --stage-new-dot: #e9b949;
@@ -54,6 +57,7 @@
   --danger: #fb7185;
   --focus: #f07a3a;
   --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.6);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -72,6 +76,7 @@
     --danger: #fb7185;
     --focus: #f07a3a;
     --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.6);
   }
 }
 

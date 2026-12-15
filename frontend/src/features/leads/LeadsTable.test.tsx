@@ -81,6 +81,31 @@ describe("Leads list", () => {
     expect(bar).toHaveTextContent("3 selected");
   });
 
+  it("keeps the sr-only (overdue) inside its truncating cell and shortens the owner", async () => {
+    const late = makeLead({
+      name: "Asha Late",
+      owner: RIYA,
+      assigned_to_id: RIYA.id,
+      next_task: { id: "t-1", title: "Call Asha about the quote", kind: "call", due_at: "2020-01-02T00:00:00Z", due_has_time: false },
+    });
+    useHandlers([late, kabir]);
+    renderLeads();
+    const row = (await screen.findByRole("link", { name: /Asha Late/ })).closest("tr") as HTMLElement;
+    const flag = within(row).getByText("(overdue)");
+    // The sr-only span is absolutely positioned. Its truncating parent must
+    // be `relative` (its containing block), or the cut-off text leaves it
+    // outside every clip and the page scrolls sideways at 768–820 px.
+    expect(flag).toHaveClass("sr-only");
+    expect(flag.parentElement).toHaveClass("relative", "truncate");
+    expect(flag.parentElement).toHaveAttribute("title", expect.stringContaining("Call Asha about the quote"));
+    // Owner: first name in the cell (hidden below lg), full name on the avatar and tooltip.
+    expect(within(row).getByText("Riya")).toHaveClass("max-lg:hidden");
+    expect(within(row).getByRole("img", { name: "Riya Sharma" })).toBeInTheDocument();
+    expect(within(row).getByText("Riya").parentElement).toHaveAttribute("title", "Riya Sharma");
+    const kabirRow = screen.getByRole("link", { name: /Kabir Das/ }).closest("tr") as HTMLElement;
+    expect(within(kabirRow).getByTitle("Unassigned")).toHaveTextContent("Unassigned");
+  });
+
   it("renders cards, not the table, at 390 px", async () => {
     useHandlers();
     renderLeads("/leads", makeMe(), 390);

@@ -68,6 +68,10 @@ describe("Today", () => {
     expect(screen.getByRole("link", { name: /Overdue tasks.*1/ })).toHaveAttribute("href", "/tasks?due=overdue");
     expect(section(/My follow-ups/)).toHaveTextContent("2");
     expect(within(section(/My follow-ups/)).getByText("Call Priya")).toBeInTheDocument();
+    // The absolutely positioned sr-only "(overdue)" must sit inside a
+    // positioned truncating line, or it widens the page when the line is cut.
+    const flags = within(section(/My follow-ups/)).getAllByText("(overdue)");
+    flags.forEach((flag) => expect(flag.closest("p")).toHaveClass("relative", "truncate"));
     expect(within(section(/Waiting for first response/)).getByText("2 h 10 m left")).toBeInTheDocument();
     expect(within(section(/Triage/)).getByText("Kabir Das")).toBeInTheDocument();
     expect(within(section(/Going cold/)).getByText("Meera Nair")).toBeInTheDocument();

@@ -101,7 +101,8 @@ export function useCreateTask() {
  *  while the server files a date-only task under the assignee's timezone.
  *  When the owner is someone else in a zone across the date line from the
  *  viewer, the due day can be one off. GET /api/users has no timezone; the
- *  fix is a server-side preset on task create. */
+ *  fix is a server-side preset on task create (`due_preset`), tracked in the
+ *  plan under Task K15. */
 export function localDatePlus(days: number, tz: string, now: Date = new Date()): string {
   let zone = tz;
   try {

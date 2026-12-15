@@ -42,7 +42,9 @@ function TaskRow({
       />
       <div className="min-w-0 flex-1">
         <p className="truncate text-base text-ink">{task.title}</p>
-        <p className="truncate text-sm text-ink-2">
+        {/* `relative`: the sr-only "(overdue)" is absolutely positioned; this
+            keeps it inside the truncating line instead of past the page edge. */}
+        <p className="relative truncate text-sm text-ink-2">
           <span className={cn(due.overdue && "font-semibold text-ember")}>
             {TASK_KIND_LABELS[task.kind]} · {due.text}
             {due.overdue && <span className="sr-only"> (overdue)</span>}

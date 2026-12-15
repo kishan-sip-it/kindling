@@ -19,12 +19,22 @@ export function NextStep({ lead, tz, className }: { lead: Lead; tz: string; clas
   if (!task) return <span className={cn("text-ink-3", className)}>No next step</span>;
   const due = formatDue(task, tz);
   const text = task.due_at ? `${TASK_KIND_LABELS[task.kind] ?? "To-do"} · ${due.text}` : TASK_KIND_LABELS[task.kind] ?? "To-do";
+  // `relative` makes this span the containing block of the absolutely
+  // positioned sr-only "(overdue)". Without it, a truncated cell leaves that
+  // span past the cut-off text, outside every clip, and the page scrolls
+  // sideways (768–820 px).
   return (
-    <span title={task.title} className={cn(due.overdue ? "font-semibold text-ember" : "text-ink-2", className)}>
+    <span title={`${task.title} · ${text}${due.overdue ? " (overdue)" : ""}`} className={cn("relative", due.overdue ? "font-semibold text-ember" : "text-ink-2", className)}>
       {text}
       {due.overdue && <span className="sr-only"> (overdue)</span>}
     </span>
   );
+}
+
+/** "Riya Sharma" -> "Riya", "You (Demo admin)" -> "You". The full name stays
+ *  in the avatar's label and the cell tooltip. */
+export function shortName(name: string): string {
+  return name.replace(/\(.*?\)/g, "").trim().split(/\s+/)[0] || name;
 }
 
 export interface SelectionProps {
@@ -79,6 +89,10 @@ function SortHeader({
 
 const th = "sticky top-0 z-10 h-10 whitespace-nowrap border-b border-line bg-sunken px-2.5 text-left text-xs font-semibold text-ink-2";
 const td = "h-11 border-b border-line px-2.5 align-middle";
+// Last activity and Created: from xl, but they give way while the ≥1600
+// preview pane squeezes the table (1600–1799), so Name and Next step stay
+// readable. The pane's timeline shows the latest activity; both return at 1800.
+const LATE_COLS = "hidden xl:table-cell 2xl:hidden min-[1800px]:table-cell";
 
 export function LeadsTable({
   leads,
@@ -129,22 +143,26 @@ export function LeadsTable({
                 onChange={(e) => onToggleAll(e.target.checked)}
               />
             </th>
-            <th scope="col" className={cn(th, "w-[28%]")}>
+            <th scope="col" className={cn(th, "lg:w-[21%]")}>
               <SortHeader column="name" label="Name" sort={sort} onSort={onSort} />
             </th>
-            <th scope="col" className={cn(th, "hidden w-[17%] lg:table-cell")}>Company</th>
-            <th scope="col" className={th}>Stage</th>
-            <th scope="col" className={cn(th, "text-right")}>
+            <th scope="col" className={cn(th, "hidden w-[14%] lg:table-cell")}>Company</th>
+            <th scope="col" className={cn(th, "w-[1%]")}>Stage</th>
+            <th scope="col" className={cn(th, "w-[1%] text-right")}>
               <SortHeader column="value" label="Value" sort={sort} onSort={onSort} align="right" />
             </th>
-            <th scope="col" className={cn(th, "w-[19%]")}>Owner</th>
-            <th scope="col" className={cn(th, "w-[15%]")}>
+            {/* Below lg the owner is an avatar (name in its tooltip) and the
+                heat bar hides, so Name and Next step keep readable widths.
+                From lg, Owner shows the first name and gives way first:
+                Next step carries the date. */}
+            <th scope="col" className={cn(th, "w-[1%]")}>Owner</th>
+            <th scope="col" className={cn(th, "w-[30%] lg:w-[26%] 2xl:max-[1799px]:rounded-tr-card")}>
               <SortHeader column="next" label="Next step" sort={sort} onSort={onSort} />
             </th>
-            <th scope="col" className={cn(th, "hidden xl:table-cell")}>
+            <th scope="col" className={cn(th, LATE_COLS)}>
               <SortHeader column="activity" label="Last activity" sort={sort} onSort={onSort} />
             </th>
-            <th scope="col" className={cn(th, "hidden xl:table-cell rounded-tr-card")}>
+            <th scope="col" className={cn(th, LATE_COLS, "rounded-tr-card")}>
               <SortHeader column="created" label="Created" sort={sort} onSort={onSort} />
             </th>
           </tr>
@@ -177,29 +195,31 @@ export function LeadsTable({
                     <span className="block truncate text-sm text-ink-3">{lead.email}</span>
                   </Link>
                 </td>
-                <td className={cn(td, "hidden max-w-0 truncate text-ink-2 lg:table-cell")}>{lead.company || <span className="text-ink-3">—</span>}</td>
+                <td className={cn(td, "hidden max-w-0 truncate text-ink-2 lg:table-cell")} title={lead.company || undefined}>{lead.company || <span className="text-ink-3">—</span>}</td>
                 <td className={cn(td, "whitespace-nowrap")}>
                   <span className="flex items-center gap-1.5">
                     <StagePill stage={lead.status} mode={mode} />
-                    <HeatBar stage={lead.status} />
+                    <HeatBar stage={lead.status} className="max-lg:hidden" />
                   </span>
                 </td>
                 <td className={cn(td, "whitespace-nowrap text-right")}>
                   <Money amount={lead.value_amount} currency={lead.currency || currency} className={lead.value_amount == null ? "text-ink-3" : "text-ink"} />
                 </td>
-                <td className={cn(td, "max-w-0")}>
-                  <span className="flex min-w-0 items-center gap-2">
+                <td className={td}>
+                  <span className="flex min-w-0 items-center gap-2" title={lead.owner?.full_name ?? "Unassigned"}>
                     <Avatar name={lead.owner?.full_name} size="sm" />
-                    <span className={cn("truncate", lead.owner ? "text-ink-2" : "text-ink-3")}>{lead.owner?.full_name ?? "Unassigned"}</span>
+                    <span aria-hidden className={cn("max-w-24 truncate max-lg:hidden", lead.owner ? "text-ink-2" : "text-ink-3")}>
+                      {lead.owner ? shortName(lead.owner.full_name) : "Unassigned"}
+                    </span>
                   </span>
                 </td>
                 <td className={cn(td, "max-w-0")}>
                   <NextStep lead={lead} tz={tz} className="block truncate" />
                 </td>
-                <td className={cn(td, "hidden whitespace-nowrap text-ink-2 xl:table-cell")}>
+                <td className={cn(td, "whitespace-nowrap text-ink-2", LATE_COLS)}>
                   <span className="num">{lead.last_activity_at ? formatRelative(lead.last_activity_at) : "—"}</span>
                 </td>
-                <td className={cn(td, "hidden whitespace-nowrap text-ink-2 xl:table-cell")}>
+                <td className={cn(td, "whitespace-nowrap text-ink-2", LATE_COLS)}>
                   <span className="num">{formatRelative(lead.created_at)}</span>
                 </td>
               </tr>

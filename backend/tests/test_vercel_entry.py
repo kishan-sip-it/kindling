@@ -89,4 +89,7 @@ def test_old_projects_build_nothing_and_python_pinned():
     assert json.loads((ROOT / "backend" / "vercel.json").read_text()) == off
     assert json.loads((ROOT / "frontend" / "vercel.json").read_text()) == off
     assert (ROOT / ".python-version").read_text().strip() == "3.12"
-    assert "-r backend/requirements.txt" in (ROOT / "requirements.txt").read_text()
+    # Vercel cannot follow "-r", so the root list is a copy: it must match the backend list exactly.
+    def pkgs(path):
+        return sorted(line.strip() for line in path.read_text().splitlines() if line.strip() and not line.startswith("#"))
+    assert pkgs(ROOT / "requirements.txt") == pkgs(ROOT / "backend" / "requirements.txt")

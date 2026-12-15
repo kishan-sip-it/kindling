@@ -9,6 +9,11 @@
       (spec §6.2.10). Refuses when the `main` workspace has any user or lead,
       so it can never mark a database that holds real data.
 
+  demo-logins
+      Creates or updates the fixed demo workspace "demo-login" with
+      admin@leadflow.demo and member@leadflow.demo. Passwords come from stdin,
+      one line each (admin, then member). Refuses when APP_ENV=production.
+
   seed-sample --workspace SLUG
       Adds the demo sample data (40 leads, 25 tasks, timeline) to a workspace,
       for its active people (admins first). Refuses when APP_ENV=production.
@@ -102,6 +107,62 @@ def _seed_sample(db: Session, args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo_logins(db: Session, args: argparse.Namespace) -> int:
+    """Create or update the fixed demo login workspace (slug demo-login): two
+    accounts that sign in with email and password. Never purged (no expiry).
+    Reads two lines from stdin: the admin password, then the member password."""
+    from sqlalchemy import func, select
+
+    from app import timeutil
+    from app.config import Settings
+    from app.models import User, UserRole, Workspace
+    from app.security.passwords import PASSWORD_MESSAGES, hash_password, password_problem
+    from app.services import demo_seed, user_service
+    from app.services.workspace_service import new_form_key
+
+    if Settings.load().app_env == "production":
+        print("Refusing: demo-logins never runs with APP_ENV=production.", file=sys.stderr)
+        return 1
+    admin_pw, member_pw = sys.stdin.readline().rstrip("\r\n"), sys.stdin.readline().rstrip("\r\n")
+    for pw in (admin_pw, member_pw):
+        problem = password_problem(pw)
+        if problem:
+            print(PASSWORD_MESSAGES[problem], file=sys.stderr)
+            return 1
+    ws = user_service.get_workspace_by_slug(db, "demo-login")
+    fresh = ws is None
+    if fresh:
+        ws = Workspace(name="Demo login", slug="demo-login", is_demo=True, expires_at=None,
+                       settings={"currency": "INR"}, public_form_key=new_form_key())
+        db.add(ws)
+        db.flush()
+    accounts = (
+        ("admin@leadflow.demo", "Demo Admin", UserRole.admin.value, admin_pw),
+        ("member@leadflow.demo", "Demo Member", UserRole.member.value, member_pw),
+    )
+    for email, name, role, pw in accounts:
+        user = db.scalars(select(User).where(func.lower(User.email) == email)).one_or_none()
+        if user is None:
+            db.add(User(workspace_id=ws.id, email=email, full_name=name, role=role,
+                        hashed_password=hash_password(pw)))
+        else:
+            if str(user.workspace_id) != str(ws.id):
+                print(f"{email} already exists in another workspace; refusing to move it.", file=sys.stderr)
+                db.rollback()
+                return 1
+            user.hashed_password = hash_password(pw)
+            user.is_active = True
+            user.password_login_enabled = True
+            user.role = role
+    db.flush()
+    if fresh:
+        users = user_service.active_users_admins_first(db, ws)
+        demo_seed.seed(db, ws, users, timeutil.utcnow())
+    db.commit()
+    print(f"Demo login ready: workspace demo-login, accounts {accounts[0][0]} and {accounts[1][0]}.")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Kindling owner commands.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -120,6 +181,9 @@ def _parser() -> argparse.ArgumentParser:
     sample = sub.add_parser("seed-sample", help="Add the demo sample data to a workspace (never in production).")
     sample.add_argument("--workspace", required=True, help="Workspace slug.")
     sample.set_defaults(handler=_seed_sample)
+
+    logins = sub.add_parser("demo-logins", help="Create or update the fixed demo login accounts (never in production).")
+    logins.set_defaults(handler=_demo_logins)
     return parser
 
 

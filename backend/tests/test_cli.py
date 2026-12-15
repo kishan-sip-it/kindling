@@ -73,3 +73,35 @@ def test_seed_sample_seeds_a_workspace(db, monkeypatch):
     assert _count(db, Lead, ws.id) == 40
     assert _count(db, Task, ws.id) == 25
     assert cli.main(["seed-sample", "--workspace", "nope"], session=db) == 1
+
+
+def test_demo_logins_create_then_update_and_sign_in(db, monkeypatch, client):
+    monkeypatch.setattr("sys.stdin", io.StringIO("AdminDemo2026!\nMemberDemo2026!\n"))
+    assert cli.main(["demo-logins"], session=db) == 0
+    admin = db.scalars(select(User).where(User.email == "admin@leadflow.demo")).one()
+    member = db.scalars(select(User).where(User.email == "member@leadflow.demo")).one()
+    assert admin.workspace_id == member.workspace_id
+    assert admin.role == "admin" and member.role == "member"
+    assert verify_password("AdminDemo2026!", admin.hashed_password)
+    assert db.scalar(select(func.count()).select_from(Lead).where(Lead.workspace_id == admin.workspace_id)) > 0
+    leads_before = db.scalar(select(func.count()).select_from(Lead).where(Lead.workspace_id == admin.workspace_id))
+
+    # Running again only resets the passwords: no second workspace, no extra sample data.
+    monkeypatch.setattr("sys.stdin", io.StringIO("NewAdmin2026!\nNewMember2026!\n"))
+    assert cli.main(["demo-logins"], session=db) == 0
+    db.refresh(admin)
+    assert verify_password("NewAdmin2026!", admin.hashed_password)
+    assert db.scalar(select(func.count()).select_from(Lead).where(Lead.workspace_id == admin.workspace_id)) == leads_before
+
+    r = client.post("/api/auth/login", json={"email": "member@leadflow.demo", "password": "NewMember2026!"})
+    assert r.status_code == 200
+
+
+def test_demo_logins_refuses_in_production_and_weak_passwords(db, monkeypatch, capsys):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setattr("sys.stdin", io.StringIO("AdminDemo2026!\nMemberDemo2026!\n"))
+    assert cli.main(["demo-logins"], session=db) == 1
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setattr("sys.stdin", io.StringIO("password123\nMemberDemo2026!\n"))
+    assert cli.main(["demo-logins"], session=db) == 1
+    assert db.scalars(select(User).where(User.email == "admin@leadflow.demo")).one_or_none() is None

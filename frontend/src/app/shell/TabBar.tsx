@@ -6,6 +6,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { useSignedInMe } from "../../lib/useMe";
 import { cn } from "../../ui/cn";
 import { Sheet } from "../../ui/Sheet";
+import { useFabHidden } from "./fab";
 import { NAV, TAB_PATHS, badgeLabel, useNavBadges } from "./nav";
 import { NewMenu } from "./NewMenu";
 import { useShellActions } from "./useShellActions";
@@ -22,6 +23,7 @@ export function TabBar({ className }: { className?: string }) {
   const location = useLocation();
   const { signOut } = useShellActions();
   const [moreOpen, setMoreOpen] = useState(false);
+  const fabHidden = useFabHidden();
   const tabs = NAV.filter((i) => TAB_PATHS.includes(i.to));
   const more = NAV.filter((i) => !TAB_PATHS.includes(i.to) && (!i.adminOnly || me.role === "admin"));
   const moreActive = more.some((i) => location.pathname.startsWith(i.to));
@@ -56,7 +58,7 @@ export function TabBar({ className }: { className?: string }) {
         </ul>
       </nav>
 
-      <div className={cn("fixed right-4 z-30 bottom-[calc(72px+var(--safe-bottom))]", className)}>
+      <div className={cn("fixed right-4 z-30 bottom-[calc(72px+var(--safe-bottom))]", fabHidden && "hidden", className)}>
         <NewMenu
           side="top"
           trigger={

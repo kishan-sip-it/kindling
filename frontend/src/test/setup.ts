@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { server } from "./msw";
 
@@ -39,5 +40,8 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   localStorage.clear();
+  // sonner keeps toasts in a module store and replays them into the next
+  // test's <Toaster />; a stale "Undo" would then belong to an old test.
+  toast.dismiss();
 });
 afterAll(() => server.close());

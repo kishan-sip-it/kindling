@@ -8,6 +8,7 @@ import type { Lead, Me } from "../../lib/types";
 import { API, makeMe, server } from "../../test/msw";
 import { makeClient, renderWithProviders } from "../../test/render";
 import { ASHA, RIYA, TEAM, makeLead, makeLeadList, setViewport } from "../../test/fixtures";
+import { useFabHidden } from "../../app/shell/fab";
 import { LeadsPage } from "./LeadsPage";
 
 let restoreViewport: (() => void) | null = null;
@@ -87,6 +88,43 @@ describe("Leads list", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Leads" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select" })).toBeInTheDocument();
+  });
+
+  it("at 390 Select mode shows every bulk action in one grid and hides the floating +", async () => {
+    useHandlers();
+    function FabProbe() {
+      return <p data-testid="fab">{useFabHidden() ? "hidden" : "shown"}</p>;
+    }
+    restoreViewport = setViewport(390);
+    const client = makeClient();
+    client.setQueryData(qk.me(), makeMe());
+    renderWithProviders(
+      <>
+        <Routes>
+          <Route path="/leads" element={<LeadsPage />} />
+        </Routes>
+        <FabProbe />
+      </>,
+      { client, path: "/leads" },
+    );
+    const user = userEvent.setup();
+    await screen.findByRole("link", { name: /Priya Sharma/ });
+    expect(screen.getByTestId("fab")).toHaveTextContent("shown");
+    await user.click(screen.getByRole("button", { name: "Select" }));
+    expect(screen.getByTestId("fab")).toHaveTextContent("hidden");
+    await user.click(screen.getByRole("checkbox", { name: "Select Priya Sharma" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Tom Reeves" }));
+    const bar = screen.getByRole("region", { name: "Bulk actions" });
+    expect(bar).toHaveTextContent("2 selected");
+    const actions = ["Assign", "Stage", "Tag", "Archive", "Export"].map((name) =>
+      within(bar).getByRole(name === "Export" ? "link" : "button", { name }),
+    );
+    // All five sit side by side in a five-column grid (no scrolling strip).
+    const grid = actions[0].parentElement as HTMLElement;
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(5, minmax\(0(px)?, 1fr\)\)$/);
+    actions.forEach((a) => expect(a.parentElement).toBe(grid));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByTestId("fab")).toHaveTextContent("shown");
   });
 
   it("shows the filtered-zero state and clears filters", async () => {

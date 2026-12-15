@@ -84,15 +84,19 @@ export function FollowUps({
   className?: string;
 }) {
   const me = useSignedInMe();
-  const complete = useCompleteTask();
-  const snooze = useSnoozeTask();
-  // Tasks completed here that still offer "Log what happened?".
+  // Tasks completed here that still offer "Log what happened?". A task
+  // leaves this list when it is logged or skipped, when completing it fails,
+  // or when the toast's Undo reopens it (it then shows as a row again).
   const [done, setDone] = useState<Task[]>([]);
+  const forget = (id: string) => setDone((d) => d.filter((x) => x.id !== id));
+  const complete = useCompleteTask({ onReopened: (task) => forget(task.id) });
+  const snooze = useSnoozeTask();
   const tasks = [...overdue, ...dueToday].filter((t) => !done.some((d) => d.id === t.id));
 
   function onComplete(task: Task) {
-    complete.mutate({ task });
     if (task.lead_id) setDone((d) => [...d, task]);
+    // The error toast comes from useOptimistic; here only the prompt goes.
+    complete.mutateAsync({ task }).catch(() => forget(task.id));
   }
 
   return (
@@ -104,7 +108,7 @@ export function FollowUps({
             leadId={task.lead_id as string}
             leadName={task.lead?.name ?? "the lead"}
             initialKind={LOG_KIND[task.kind]}
-            onDone={() => setDone((d) => d.filter((x) => x.id !== task.id))}
+            onDone={() => forget(task.id)}
           />
         </div>
       ))}

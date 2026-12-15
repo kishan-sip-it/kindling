@@ -51,7 +51,8 @@ function leadKeys(task: Task): CachePatch[] {
   return task.lead_id ? touch(qk.lead(task.lead_id), qk.timeline(task.lead_id), qk.leads()) : [];
 }
 
-export function useCompleteTask() {
+/** `onReopened` runs once a reopen (the toast's Undo) has been saved. */
+export function useCompleteTask({ onReopened }: { onReopened?: (task: Task) => void } = {}) {
   return useOptimistic<{ task: Task; reopen?: boolean }, Task>({
     mutationFn: ({ task, reopen }) => api.post(`/api/tasks/${task.id}/${reopen ? "reopen" : "complete"}`, reopen ? undefined : {}),
     patches: ({ task, reopen }) => [
@@ -61,6 +62,9 @@ export function useCompleteTask() {
     ],
     undo: ({ task, reopen }) => ({ task, reopen: !reopen }),
     successMessage: ({ task, reopen }) => (reopen ? "" : `Done: ${task.title}`),
+    onSuccess: (_data, { task, reopen }) => {
+      if (reopen) onReopened?.(task);
+    },
   });
 }
 
@@ -92,7 +96,12 @@ export function useCreateTask() {
   });
 }
 
-/** "YYYY-MM-DD" in `tz`, `days` after `now` (date-only due dates are local days). */
+/** "YYYY-MM-DD" in `tz`, `days` after `now` (date-only due dates are local days).
+ *  Known gap: "Call tomorrow" / "Email in 3 days" pass the viewer's timezone,
+ *  while the server files a date-only task under the assignee's timezone.
+ *  When the owner is someone else in a zone across the date line from the
+ *  viewer, the due day can be one off. GET /api/users has no timezone; the
+ *  fix is a server-side preset on task create. */
 export function localDatePlus(days: number, tz: string, now: Date = new Date()): string {
   let zone = tz;
   try {

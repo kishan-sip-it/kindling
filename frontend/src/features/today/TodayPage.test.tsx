@@ -108,6 +108,38 @@ describe("Today", () => {
     await waitFor(() => expect(logged).toEqual({ kind: "call", outcome: "no_answer", content: "" }));
   });
 
+  it("drops the 'Log what happened?' prompt when completing fails", async () => {
+    server.use(
+      http.post(`${API}/tasks/${overdueTask.id}/complete`, () =>
+        HttpResponse.json({ error: { code: "validation_error", message: "This task is already done." } }, { status: 422 }),
+      ),
+    );
+    renderToday();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Complete: Call Priya" }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Log what happened?" })).not.toBeInTheDocument());
+    expect(await screen.findByRole("checkbox", { name: "Complete: Call Priya" })).toBeInTheDocument();
+  });
+
+  it("Undo reopens the task and shows it as a row again, without the prompt", async () => {
+    let reopened = false;
+    server.use(
+      http.post(`${API}/tasks/${overdueTask.id}/complete`, () => HttpResponse.json({ ...overdueTask, done_at: "2026-03-10T10:00:00Z", bucket: "done" })),
+      http.post(`${API}/tasks/${overdueTask.id}/reopen`, () => {
+        reopened = true;
+        return HttpResponse.json(overdueTask);
+      }),
+    );
+    renderToday();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Complete: Call Priya" }));
+    expect(await screen.findByRole("group", { name: "Log what happened?" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(reopened).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Log what happened?" })).not.toBeInTheDocument());
+    expect(await screen.findByRole("checkbox", { name: "Complete: Call Priya" })).toBeInTheDocument();
+  });
+
   it("Claim moves the lead out of Triage before the server answers", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {

@@ -77,8 +77,8 @@ function SortHeader({
   );
 }
 
-const th = "sticky top-0 z-10 h-10 whitespace-nowrap border-b border-line bg-sunken px-3 text-left text-xs font-semibold text-ink-2";
-const td = "h-11 border-b border-line px-3 align-middle";
+const th = "sticky top-0 z-10 h-10 whitespace-nowrap border-b border-line bg-sunken px-2.5 text-left text-xs font-semibold text-ink-2";
+const td = "h-11 border-b border-line px-2.5 align-middle";
 
 export function LeadsTable({
   leads,
@@ -129,16 +129,16 @@ export function LeadsTable({
                 onChange={(e) => onToggleAll(e.target.checked)}
               />
             </th>
-            <th scope="col" className={th}>
+            <th scope="col" className={cn(th, "w-[28%]")}>
               <SortHeader column="name" label="Name" sort={sort} onSort={onSort} />
             </th>
-            <th scope="col" className={cn(th, "hidden w-[16%] lg:table-cell")}>Company</th>
+            <th scope="col" className={cn(th, "hidden w-[17%] lg:table-cell")}>Company</th>
             <th scope="col" className={th}>Stage</th>
             <th scope="col" className={cn(th, "text-right")}>
               <SortHeader column="value" label="Value" sort={sort} onSort={onSort} align="right" />
             </th>
-            <th scope="col" className={th}>Owner</th>
-            <th scope="col" className={th}>
+            <th scope="col" className={cn(th, "w-[19%]")}>Owner</th>
+            <th scope="col" className={cn(th, "w-[15%]")}>
               <SortHeader column="next" label="Next step" sort={sort} onSort={onSort} />
             </th>
             <th scope="col" className={cn(th, "hidden xl:table-cell")}>
@@ -171,30 +171,30 @@ export function LeadsTable({
                     onChange={() => {}}
                   />
                 </td>
-                <td className={cn(td, "w-[26%] max-w-0")}>
-                  <Link to={`/leads/${lead.id}`} className="block min-w-0 py-1 outline-offset-0">
+                <td className={cn(td, "max-w-0")}>
+                  <Link to={`/leads/${lead.id}`} className="block min-w-0 outline-offset-0">
                     <span className="block truncate font-semibold text-ink group-hover:underline">{lead.name}</span>
                     <span className="block truncate text-sm text-ink-3">{lead.email}</span>
                   </Link>
                 </td>
                 <td className={cn(td, "hidden max-w-0 truncate text-ink-2 lg:table-cell")}>{lead.company || <span className="text-ink-3">—</span>}</td>
-                <td className={td}>
-                  <span className="flex flex-col items-start gap-1">
+                <td className={cn(td, "whitespace-nowrap")}>
+                  <span className="flex items-center gap-1.5">
                     <StagePill stage={lead.status} mode={mode} />
                     <HeatBar stage={lead.status} />
                   </span>
                 </td>
-                <td className={cn(td, "text-right")}>
+                <td className={cn(td, "whitespace-nowrap text-right")}>
                   <Money amount={lead.value_amount} currency={lead.currency || currency} className={lead.value_amount == null ? "text-ink-3" : "text-ink"} />
                 </td>
-                <td className={td}>
+                <td className={cn(td, "max-w-0")}>
                   <span className="flex min-w-0 items-center gap-2">
                     <Avatar name={lead.owner?.full_name} size="sm" />
                     <span className={cn("truncate", lead.owner ? "text-ink-2" : "text-ink-3")}>{lead.owner?.full_name ?? "Unassigned"}</span>
                   </span>
                 </td>
-                <td className={cn(td, "whitespace-nowrap")}>
-                  <NextStep lead={lead} tz={tz} />
+                <td className={cn(td, "max-w-0")}>
+                  <NextStep lead={lead} tz={tz} className="block truncate" />
                 </td>
                 <td className={cn(td, "hidden whitespace-nowrap text-ink-2 xl:table-cell")}>
                   <span className="num">{lead.last_activity_at ? formatRelative(lead.last_activity_at) : "—"}</span>

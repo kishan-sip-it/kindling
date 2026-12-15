@@ -16,11 +16,11 @@ import { useSignedInMe } from "../../lib/useMe";
 import { isLayerOpen, useShortcuts } from "../../lib/useShortcuts";
 import { leadFiltersToParams, useUrlFilters } from "../../lib/useUrlFilters";
 import { Button } from "../../ui/Button";
-import { cn } from "../../ui/cn";
 import { EmptyState } from "../../ui/EmptyState";
 import { IconButton } from "../../ui/IconButton";
 import { Menu, type MenuEntry } from "../../ui/Menu";
 import { Skeleton } from "../../ui/Skeleton";
+import { useHideFab } from "../../app/shell/fab";
 import { BulkBar } from "./BulkBar";
 import { FilterBar, MobileFilterBar } from "./FilterBar";
 import { LeadCards } from "./LeadCards";
@@ -124,6 +124,10 @@ export function LeadsPage({ newLead = false }: { newLead?: boolean }) {
     },
     [ids],
   );
+
+  // The phone bulk bar takes the bottom edge, so the "+" steps aside.
+  const phoneBar = !desktop && selecting;
+  useHideFab(phoneBar);
 
   const toggleAll = useCallback((checked: boolean) => setSelected(checked ? new Set(ids) : new Set()), [ids]);
   const clearSelection = useCallback(() => {
@@ -254,8 +258,17 @@ export function LeadsPage({ newLead = false }: { newLead?: boolean }) {
     body = <LeadCards leads={leads} selecting={selecting} selected={selected} onToggle={toggle} currency={currency} tz={me.timezone} />;
   }
 
-  const bulkBar = (className?: string) => (
-    <BulkBar bulk={bulk} ids={selectedIds} filters={filters} canExport={canExport} onClear={clearSelection} onDone={clearSelection} className={className} />
+  const bulkBar = (layout: "inline" | "stacked", className?: string) => (
+    <BulkBar
+      bulk={bulk}
+      ids={selectedIds}
+      filters={filters}
+      canExport={canExport}
+      onClear={clearSelection}
+      onDone={clearSelection}
+      layout={layout}
+      className={className}
+    />
   );
 
   return (
@@ -295,7 +308,7 @@ export function LeadsPage({ newLead = false }: { newLead?: boolean }) {
         {desktop && (
           <div className="flex min-h-11 items-center">
             {selectedIds.length > 0 ? (
-              bulkBar("sticky top-0 z-20 w-full")
+              bulkBar("inline", "sticky top-0 z-20 w-full")
             ) : (
               <p className="num text-sm text-ink-2" aria-live="polite">
                 {total ? `Showing ${start}–${end} of ${total}` : pending ? "" : "Showing 0 leads"}
@@ -331,11 +344,13 @@ export function LeadsPage({ newLead = false }: { newLead?: boolean }) {
             {leads.length} of {total}
           </p>
         )}
+        {/* Room for the stacked bulk bar, so the last card can scroll clear of it. */}
+        {phoneBar && <div aria-hidden className="h-24 shrink-0" />}
       </section>
 
       {wide && <PreviewPane leadId={activeId} filters={filters} total={total} onClose={() => setParam("lead", null)} />}
 
-      {!desktop && selecting && selectedIds.length > 0 && bulkBar(cn("pop fixed inset-x-2 z-40 bottom-[calc(64px+var(--safe-bottom))]"))}
+      {phoneBar && selectedIds.length > 0 && bulkBar("stacked", "pop fixed inset-x-2 z-40 bottom-[calc(64px+var(--safe-bottom))]")}
 
       <NewLeadDialog open={newLead} onOpenChange={closeNew} />
     </div>

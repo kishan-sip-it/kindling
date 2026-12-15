@@ -304,6 +304,25 @@ export interface BulkResult {
   previous: PreviousState[];
 }
 
+/** Undo of a bulk archive: one POST /restore per lead, at most `limit` at a
+ *  time (up to 200 leads). Every lead is tried; the first error is thrown at
+ *  the end so the caller still shows its error toast and refetches. */
+export async function restoreEach(ids: string[], limit = 6): Promise<void> {
+  const queue = [...ids];
+  let firstError: unknown = null;
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      try {
+        await api.post(`/api/leads/${id}/restore`);
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, ids.length) }, worker));
+  if (firstError !== null) throw firstError;
+}
+
 export interface BulkVars {
   ids: string[];
   action: BulkAction;
@@ -346,7 +365,7 @@ export function useBulk() {
     mutationFn: async ({ ids, action, payload }) => {
       if (action === "unarchive") {
         // Bulk "restore" is Undo for owner and stage; archive is undone per lead.
-        await Promise.all(ids.map((id) => api.post(`/api/leads/${id}/restore`)));
+        await restoreEach(ids);
         return { updated: ids.length, skipped: [], previous: [] };
       }
       return api.post<BulkResult>("/api/leads/bulk", { ids, action, payload: payload ?? {} });

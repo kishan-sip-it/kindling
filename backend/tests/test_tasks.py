@@ -336,3 +336,37 @@ def test_bare_date_inputs_still_work(db):
     r = c.post("/api/tasks", json={"title": "y", "due_at": "2026-03-10T00:00:00Z"})
     assert r.json()["due_at"].startswith("2026-03-10T03:59:59")
     assert c.post("/api/tasks", json={"title": "z", "due_at": "not-a-date"}).status_code == 422
+
+
+def test_due_preset_uses_the_assignee_timezone(db, monkeypatch):
+    # 2026-03-10 20:00Z: Tue 13:00 in Los Angeles, already Wed 09:00 on Mar 11 in Auckland.
+    _freeze(monkeypatch, datetime(2026, 3, 10, 20, 0, tzinfo=UTC))
+    ws, admin, riya, _ = _team(db)
+    admin.timezone = "America/Los_Angeles"
+    riya.timezone = "Pacific/Auckland"
+    db.flush()
+    lead = make_lead(db, ws, assigned_to_id=riya.id)
+    c = client_for(admin)
+    r = c.post("/api/tasks", json={"title": "Call", "kind": "call", "due_preset": "tomorrow",
+                                   "assignee_id": str(riya.id), "lead_id": str(lead.id)})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    # Riya's tomorrow is Thu Mar 12; 23:59:59 NZDT (+13:00) is 10:59:59Z.
+    assert body["due_has_time"] is False
+    assert body["due_at"].startswith("2026-03-12T10:59:59")
+
+    r = c.post("/api/tasks", json={"title": "Email", "kind": "email", "due_preset": "in_3_days",
+                                   "assignee_id": str(riya.id)})
+    assert r.status_code == 201 and r.json()["due_at"].startswith("2026-03-14T10:59:59")
+
+    # The viewer's own tomorrow (LA, Wed Mar 11) when the task is for the viewer.
+    r = c.post("/api/tasks", json={"title": "Me", "due_preset": "tomorrow"})
+    assert r.json()["due_at"].startswith("2026-03-12T06:59:59")  # Mar 11 23:59:59 PDT
+
+
+def test_due_preset_and_due_at_are_exclusive(db):
+    _, _, riya, _ = _team(db)
+    c = client_for(riya)
+    r = c.post("/api/tasks", json={"title": "x", "due_at": "2026-03-10", "due_preset": "tomorrow"})
+    assert r.status_code == 422
+    assert c.post("/api/tasks", json={"title": "x", "due_preset": "next_year"}).status_code == 422

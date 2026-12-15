@@ -114,6 +114,15 @@ export interface LeadDetail extends Lead {
   open_tasks: TaskBrief[];
 }
 
+/** GET /api/leads/{id}/related. */
+export interface RelatedLead {
+  id: UUID;
+  name: string;
+  company: string | null;
+  status: StageKey;
+  reason: "duplicate" | "same_company" | "same_domain";
+}
+
 /** A row of GET /api/leads (same shape as Lead). */
 export type LeadListItem = Lead;
 

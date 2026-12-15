@@ -76,13 +76,31 @@ export function useSnoozeTask() {
   });
 }
 
+/** Relative due days the server resolves in the assignee's timezone (so
+ *  "Call tomorrow" is the owner's tomorrow, wherever the viewer is). */
+export type DuePreset = "tomorrow" | "in_3_days";
+
 export interface TaskCreateBody {
   title: string;
   kind: TaskKind;
-  due_at: string | null;
-  due_has_time: boolean;
+  /** A date ("2026-03-10") or an instant; leave out when `due_preset` is sent. */
+  due_at?: string | null;
+  due_has_time?: boolean;
+  due_preset?: DuePreset;
   assignee_id?: string | null;
   lead_id?: string | null;
+}
+
+/** "Call tomorrow" / "Email in 3 days" for a lead: a date-only task for its owner. */
+export function presetTask(lead: { id: string; name: string; assigned_to_id: string | null }, preset: DuePreset): TaskCreateBody {
+  const call = preset === "tomorrow";
+  return {
+    title: `${call ? "Call" : "Email"} ${lead.name}`,
+    kind: call ? "call" : "email",
+    due_preset: preset,
+    lead_id: lead.id,
+    assignee_id: lead.assigned_to_id,
+  };
 }
 
 export function useCreateTask() {
@@ -96,13 +114,9 @@ export function useCreateTask() {
   });
 }
 
-/** "YYYY-MM-DD" in `tz`, `days` after `now` (date-only due dates are local days).
- *  Known gap: "Call tomorrow" / "Email in 3 days" pass the viewer's timezone,
- *  while the server files a date-only task under the assignee's timezone.
- *  When the owner is someone else in a zone across the date line from the
- *  viewer, the due day can be one off. GET /api/users has no timezone; the
- *  fix is a server-side preset on task create (`due_preset`), tracked in the
- *  plan under Task K15. */
+/** "YYYY-MM-DD" in `tz`, `days` after `now` (date-only due dates are local
+ *  days). Relative next steps for a lead ("Call tomorrow") use `presetTask`
+ *  instead, so the server counts the days in the assignee's timezone. */
 export function localDatePlus(days: number, tz: string, now: Date = new Date()): string {
   let zone = tz;
   try {

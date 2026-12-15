@@ -10,7 +10,8 @@ from datetime import date, datetime
 from typing import Annotated, Any, List, Literal, Optional, Union
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.models import TASK_KINDS
 from app.schemas.activities import ActivityCreate
@@ -24,6 +25,11 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 DueIn = Union[datetime, date]
 OwnerParam = Annotated[str, Field(pattern=r"^(me|all|[0-9a-fA-F-]{36})$")]
 DueParam = Literal["overdue", "today", "week", "later", "none", "done"]
+# Relative due days, resolved on the server in the assignee's timezone, so
+# "Call tomorrow" means the assignee's tomorrow even when the viewer is in a
+# zone across the date line.
+DuePreset = Literal["tomorrow", "in_3_days"]
+DUE_PRESET_DAYS = {"tomorrow": 1, "in_3_days": 3}
 
 
 class TaskCreate(BaseModel):
@@ -31,8 +37,15 @@ class TaskCreate(BaseModel):
     kind: TaskKind = "todo"
     due_at: Optional[DueIn] = None
     due_has_time: bool = False
+    due_preset: Optional[DuePreset] = None  # instead of due_at; date-only
     assignee_id: Optional[UUID] = None  # default: the caller
     lead_id: Optional[UUID] = None
+
+    @model_validator(mode="after")
+    def _one_due(self) -> "TaskCreate":
+        if self.due_preset is not None and self.due_at is not None:
+            raise PydanticCustomError("due_conflict", "Send either a due date or a preset, not both.")
+        return self
 
 
 class TaskUpdate(BaseModel):

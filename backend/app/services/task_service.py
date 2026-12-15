@@ -27,7 +27,7 @@ from app import policies, timeutil
 from app.errors import AppError
 from app.models import Lead, Task, User
 from app.schemas.activities import ActivityCreate
-from app.schemas.tasks import TaskCreate, TaskUpdate
+from app.schemas.tasks import DUE_PRESET_DAYS, TaskCreate, TaskUpdate
 from app.scoping import get_or_404, scoped
 from app.services.activity_service import build_activity, log_activity
 
@@ -134,8 +134,14 @@ def build_task(
 def create(db: Session, ctx: "Ctx", data: TaskCreate) -> Task:
     assignee = _check_assignee(db, ctx, data.assignee_id or ctx.user.id)
     lead = get_or_404(db, Lead, data.lead_id, ctx, "lead_not_found") if data.lead_id else None
+    due_at: DueValue = data.due_at
+    has_time = data.due_has_time
+    if data.due_preset is not None:
+        # "tomorrow" is the assignee's tomorrow: count days from today in their zone.
+        today = timeutil.local_date(timeutil.utcnow(), assignee.timezone)
+        due_at, has_time = today + timedelta(days=DUE_PRESET_DAYS[data.due_preset]), False
     task = build_task(db, ctx, assignee=assignee, lead=lead, title=data.title, kind=data.kind,
-                      due_at=data.due_at, due_has_time=data.due_has_time)
+                      due_at=due_at, due_has_time=has_time)
     return _saved(db, task)
 
 

@@ -9,14 +9,12 @@ import { Button } from "../../ui/Button";
 import { CoolingEmber, coolingLevel, coolingText } from "../../ui/CoolingEmber";
 import { Menu } from "../../ui/Menu";
 import { StagePill } from "../../ui/StagePill";
-import { localDatePlus, useCreateTask } from "../tasks/taskMutations";
+import { presetTask, useCreateTask } from "../tasks/taskMutations";
 import { Section, SectionEmpty, rowClass } from "./Section";
 
 /** "Add next step": Call tomorrow, Email in 3 days, or pick a date on the lead. */
 export function NextStepMenu({ lead, onCreate }: { lead: Lead; onCreate: ReturnType<typeof useCreateTask>["mutate"] }) {
-  const me = useSignedInMe();
   const navigate = useNavigate();
-  const owner = lead.assigned_to_id;
   return (
     <Menu
       label={`Add next step for ${lead.name}`}
@@ -24,13 +22,11 @@ export function NextStepMenu({ lead, onCreate }: { lead: Lead; onCreate: ReturnT
       items={[
         {
           label: "Call tomorrow",
-          onSelect: () =>
-            onCreate({ title: `Call ${lead.name}`, kind: "call", due_at: localDatePlus(1, me.timezone), due_has_time: false, lead_id: lead.id, assignee_id: owner }),
+          onSelect: () => onCreate(presetTask(lead, "tomorrow")),
         },
         {
           label: "Email in 3 days",
-          onSelect: () =>
-            onCreate({ title: `Email ${lead.name}`, kind: "email", due_at: localDatePlus(3, me.timezone), due_has_time: false, lead_id: lead.id, assignee_id: owner }),
+          onSelect: () => onCreate(presetTask(lead, "in_3_days")),
         },
         { label: "Pick a date", onSelect: () => navigate(`/leads/${lead.id}`) },
       ]}

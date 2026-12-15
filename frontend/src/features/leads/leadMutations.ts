@@ -13,16 +13,21 @@ import type {
   Lead,
   LeadDetail,
   LeadListResponse,
+  Paged,
   PipelineColumn,
   StageKey,
   TagBrief,
+  Task,
   TaskKind,
   TeamUser,
+  TimelineItem,
+  TimelineResponse,
   Today,
   UserBrief,
 } from "../../lib/types";
 import { useMe } from "../../lib/useMe";
-import { useOptimistic, type CachePatch } from "../../lib/useOptimistic";
+import { UNDO_MS, useOptimistic, type CachePatch } from "../../lib/useOptimistic";
+import { toast } from "sonner";
 
 type LeadUpdate = (lead: Lead) => Lead;
 
@@ -165,7 +170,34 @@ export function stageMessage(lead: Lead, status: StageKey, mode: "themed" | "pla
   return `${lead.name} moved to ${stageLabel(status, mode)}`;
 }
 
+/** After Won or Lost: "Close 2 open tasks?" (spec §7.6). Completes every open
+ *  task on the lead the caller may complete; the rest stay open. */
+function offerToCloseTasks(client: QueryClient, lead: Lead, count: number) {
+  toast(`Close ${plural(count, "open task")}?`, {
+    duration: UNDO_MS,
+    action: {
+      label: "Close them",
+      onClick: async () => {
+        try {
+          const list = await api.get<Paged<Task>>("/api/tasks", { owner: "all", lead_id: lead.id });
+          const open = list.items.filter((t) => !t.done_at);
+          const results = await Promise.allSettled(open.map((t) => api.post(`/api/tasks/${t.id}/complete`, {})));
+          const done = results.filter((r) => r.status === "fulfilled").length;
+          if (done < open.length) toast.error(`Closed ${done} of ${open.length}. Only the task's owner or an admin can close the rest.`);
+          else toast(`Closed ${plural(done, "task")}`);
+        } catch {
+          toast.error("Couldn't close the tasks. Check your connection and try again.");
+        }
+        for (const key of [qk.tasks(), qk.today(), qk.lead(lead.id), qk.timeline(lead.id), qk.leads(), qk.pipeline()]) {
+          client.invalidateQueries({ queryKey: key });
+        }
+      },
+    },
+  });
+}
+
 export function useChangeStage() {
+  const client = useQueryClient();
   const { currency, mode } = useWorkspaceDisplay();
   return useOptimistic<StageVars, Lead & { open_task_count?: number }>({
     mutationFn: ({ lead, status, lost_reason }) =>
@@ -183,6 +215,10 @@ export function useChangeStage() {
       lost_reason: lead.lost_reason,
     }),
     successMessage: ({ lead, status }) => stageMessage(lead, status, mode, currency),
+    onSuccess: (data, { lead, status }) => {
+      const open = data?.open_task_count ?? 0;
+      if ((status === "won" || status === "lost") && open > 0) offerToCloseTasks(client, lead, open);
+    },
   });
 }
 
@@ -272,19 +308,42 @@ export interface LogBody {
   kind: ActivityKind;
   outcome?: ActivityOutcome | null;
   content: string;
+  occurred_at?: string;
   next_task?: { title: string; kind: TaskKind; due_at: string | null; due_has_time: boolean };
 }
 
-/** Log a call, email, meeting, WhatsApp or note on a lead. */
+/** Log a call, email, meeting, WhatsApp or note on a lead. The entry is put
+ *  at the top of every cached timeline of the lead at once. */
 export function useLogActivity() {
+  const { me } = useWorkspaceDisplay();
   return useOptimistic<{ leadId: string; body: LogBody; message?: string }, unknown>({
     mutationFn: ({ leadId, body }) => api.post(`/api/leads/${leadId}/activities`, body),
-    patches: ({ leadId }) =>
-      leadPatches([leadId], (l) => ({ ...l, last_activity_at: new Date().toISOString() })).concat(
-        touch(qk.timeline(leadId), qk.tasks()),
-      ),
+    patches: ({ leadId, body }) => {
+      const now = new Date().toISOString();
+      const entry: TimelineItem = {
+        type: "activity",
+        at: body.occurred_at ?? now,
+        id: `pending-${now}`,
+        actor: me ? { id: me.id, full_name: me.full_name } : null,
+        kind: body.kind,
+        outcome: body.outcome ?? null,
+        content: body.content,
+        occurred_at: body.occurred_at ?? now,
+        created_at: now,
+        edited_at: null,
+      };
+      return leadPatches([leadId], (l) => ({ ...l, last_activity_at: now })).concat(
+        [{ key: qk.timeline(leadId), update: (old) => prependTimeline(old, entry) }],
+        touch(qk.tasks()),
+      );
+    },
     successMessage: ({ message }) => message ?? "Logged",
   });
+}
+
+function prependTimeline(old: unknown, entry: TimelineItem): unknown {
+  const page = old as TimelineResponse | undefined;
+  return page && Array.isArray(page.items) ? { ...page, items: [entry, ...page.items] } : old;
 }
 
 // ---------------------------------------------------------------- bulk

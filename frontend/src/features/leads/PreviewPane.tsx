@@ -21,7 +21,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { StageIcon, StagePill } from "../../ui/StagePill";
 import { Textarea } from "../../ui/Textarea";
 import { LostReasonDialog } from "../board/LostReasonDialog";
-import { localDatePlus, useCreateTask } from "../tasks/taskMutations";
+import { presetTask, useCreateTask } from "../tasks/taskMutations";
 import { FilterSummary } from "./FilterSummary";
 import { useChangeStage, useClaim, useLogActivity } from "./leadMutations";
 import { TASK_KIND_LABELS } from "./LeadsTable";
@@ -50,7 +50,7 @@ export function useLeadDetail(id: string | null | undefined) {
   });
 }
 
-function eventText(item: Extract<TimelineItem, { type: "event" }>, mode: "themed" | "plain"): string {
+export function eventText(item: Extract<TimelineItem, { type: "event" }>, mode: "themed" | "plain"): string {
   const meta = item.meta as Record<string, string | undefined>;
   switch (item.action) {
     case "status_changed":
@@ -206,16 +206,7 @@ export function LeadPreview({ leadId, onClose }: { leadId: string; onClose?: () 
             {canEdit && (
               <Button
                 size="sm"
-                onClick={() =>
-                  createTask.mutate({
-                    title: `Call ${lead.name}`,
-                    kind: "call",
-                    due_at: localDatePlus(1, me.timezone),
-                    due_has_time: false,
-                    lead_id: lead.id,
-                    assignee_id: lead.assigned_to_id,
-                  })
-                }
+                onClick={() => createTask.mutate(presetTask(lead, "tomorrow"))}
               >
                 Call tomorrow
               </Button>

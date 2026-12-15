@@ -17,7 +17,7 @@ export const OUTCOME_OPTIONS: Array<{ value: ActivityOutcome; label: string }> =
   { value: "meeting_booked", label: "Meeting booked" },
 ];
 
-function Chips<T extends string>({
+export function Chips<T extends string>({
   label,
   options,
   value,

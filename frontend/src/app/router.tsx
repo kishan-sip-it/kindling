@@ -9,6 +9,8 @@ import { ChangePassword } from "../features/auth/ChangePassword";
 import { Login } from "../features/auth/Login";
 import { HostedForm } from "../features/public/HostedForm";
 import { Landing } from "../features/public/Landing";
+import { BoardPage } from "../features/board/BoardPage";
+import { LeadPage } from "../features/lead/LeadPage";
 import { LeadsPage } from "../features/leads/LeadsPage";
 import { TodayPage } from "../features/today/TodayPage";
 import { Placeholder } from "./pages/Placeholder";
@@ -54,8 +56,8 @@ export const routes: RouteObject[] = [
                       { path: "/today", element: <TodayPage /> },
                       { path: "/leads", element: <LeadsPage /> },
                       { path: "/leads/new", element: <LeadsPage newLead /> },
-                      { path: "/leads/:id", element: page("Lead") },
-                      { path: "/board", element: page("Board") },
+                      { path: "/leads/:id", element: <LeadPage /> },
+                      { path: "/board", element: <BoardPage /> },
                       { path: "/tasks", element: page("Tasks") },
                       { path: "/reports", element: page("Reports") },
                       { path: "/settings", element: <Navigate to="/settings/account" replace /> },

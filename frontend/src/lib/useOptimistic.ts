@@ -14,8 +14,10 @@ export interface CachePatch {
 export interface UseOptimisticOptions<TVars, TData = unknown> {
   mutationFn: (vars: TVars) => Promise<TData>;
   patches: (vars: TVars) => CachePatch[];
-  undo?: (vars: TVars) => TVars;
-  successMessage?: (vars: TVars) => string;
+  /** Vars that put things back; gets the server's answer too (bulk Undo needs `previous`). */
+  undo?: (vars: TVars, data: TData) => TVars;
+  /** Toast text on success; an empty string shows no toast. */
+  successMessage?: (vars: TVars, data: TData) => string;
   onSuccess?: (data: TData, vars: TVars) => void;
 }
 
@@ -84,11 +86,12 @@ export function useOptimistic<TVars, TData = unknown>(options: UseOptimisticOpti
       const { undo, successMessage, onSuccess } = optsRef.current;
       onSuccess?.(data, run.vars);
       if (run.isUndo || !successMessage) return;
-      const message = successMessage(run.vars);
+      const message = successMessage(run.vars, data);
+      if (!message) return;
       if (undo) {
         toast(message, {
           duration: UNDO_MS,
-          action: { label: "Undo", onClick: () => mutateRef.current({ vars: undo(run.vars), isUndo: true }) },
+          action: { label: "Undo", onClick: () => mutateRef.current({ vars: undo(run.vars, data), isUndo: true }) },
         });
       } else {
         toast(message);

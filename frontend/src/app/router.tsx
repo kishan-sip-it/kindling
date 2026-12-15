@@ -1,5 +1,5 @@
 // Every route of spec §8. Screens marked Placeholder are replaced by later
-// build steps (K14–K17 app screens).
+// build steps (K15–K17 app screens).
 import { Navigate, Outlet, ScrollRestoration, createBrowserRouter, type RouteObject } from "react-router-dom";
 import { AppToaster } from "./AppToaster";
 import { RequireAdmin, RequireAuth, RequirePasswordChanged } from "./guards";
@@ -9,6 +9,8 @@ import { ChangePassword } from "../features/auth/ChangePassword";
 import { Login } from "../features/auth/Login";
 import { HostedForm } from "../features/public/HostedForm";
 import { Landing } from "../features/public/Landing";
+import { LeadsPage } from "../features/leads/LeadsPage";
+import { TodayPage } from "../features/today/TodayPage";
 import { Placeholder } from "./pages/Placeholder";
 import { AppShell } from "./shell/AppShell";
 
@@ -49,9 +51,9 @@ export const routes: RouteObject[] = [
                     // Errors inside a screen keep the rail and tab bar.
                     errorElement: <ErrorPage />,
                     children: [
-                      { path: "/today", element: page("Today") },
-                      { path: "/leads", element: page("Leads") },
-                      { path: "/leads/new", element: page("New lead") },
+                      { path: "/today", element: <TodayPage /> },
+                      { path: "/leads", element: <LeadsPage /> },
+                      { path: "/leads/new", element: <LeadsPage newLead /> },
                       { path: "/leads/:id", element: page("Lead") },
                       { path: "/board", element: page("Board") },
                       { path: "/tasks", element: page("Tasks") },

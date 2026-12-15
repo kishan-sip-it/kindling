@@ -4,7 +4,12 @@ import { cn } from "./cn";
 
 export interface MenuItem {
   label: string;
-  onSelect: () => void;
+  /** Runs on select. Optional when `href` is given. */
+  onSelect?: () => void;
+  /** Renders the item as a real link (downloads such as Export CSV). */
+  href?: string;
+  /** With `href`: ask the browser to download instead of navigating. */
+  download?: boolean;
   icon?: ReactNode;
   danger?: boolean;
   disabled?: boolean;
@@ -46,20 +51,32 @@ export function Menu({
                   {entry.heading}
                 </RM.Label>
               );
+            const body = (
+              <>
+                {entry.icon && <span className="text-ink-3">{entry.icon}</span>}
+                <span className="flex-1">{entry.label}</span>
+                {entry.shortcut && <span className="text-xs text-ink-3">{entry.shortcut}</span>}
+              </>
+            );
             return (
               <RM.Item
                 key={entry.label}
                 disabled={entry.disabled}
                 onSelect={entry.onSelect}
+                asChild={entry.href !== undefined}
                 className={cn(
                   "flex min-h-[44px] md:min-h-9 cursor-pointer items-center gap-2 rounded-ctl px-2 text-base outline-none",
                   "data-[highlighted]:bg-sunken data-[disabled]:opacity-50",
                   entry.danger ? "text-danger" : "text-ink",
                 )}
               >
-                {entry.icon && <span className="text-ink-3">{entry.icon}</span>}
-                <span className="flex-1">{entry.label}</span>
-                {entry.shortcut && <span className="text-xs text-ink-3">{entry.shortcut}</span>}
+                {entry.href !== undefined ? (
+                  <a href={entry.href} download={entry.download || undefined}>
+                    {body}
+                  </a>
+                ) : (
+                  body
+                )}
               </RM.Item>
             );
           })}

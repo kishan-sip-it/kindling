@@ -12,6 +12,18 @@ const STRING_KEYS = [
   "stage_changed_from", "stage_changed_to", "lost_reason", "view", "archived", "sort",
 ] as const;
 
+/** Values the API uses when a filter is absent; they never appear in the URL. */
+export const FILTER_DEFAULTS: Partial<Record<keyof LeadFilters, string | number>> = {
+  sort: "-created_at",
+  archived: "0",
+  page: 1,
+};
+
+function isDefault(key: string, value: unknown): boolean {
+  const fallback = FILTER_DEFAULTS[key as keyof LeadFilters];
+  return fallback !== undefined && String(value) === String(fallback);
+}
+
 export function parseLeadFilters(params: URLSearchParams): LeadFilters {
   const out: Record<string, unknown> = {};
   const statuses = params.getAll("status").filter(isStageKey);
@@ -20,11 +32,11 @@ export function parseLeadFilters(params: URLSearchParams): LeadFilters {
   if (tags.length) out.tag = tags;
   for (const key of NUMBER_KEYS) {
     const raw = params.get(key);
-    if (raw !== null && raw !== "" && Number.isFinite(Number(raw))) out[key] = Number(raw);
+    if (raw !== null && raw !== "" && Number.isFinite(Number(raw)) && !isDefault(key, raw)) out[key] = Number(raw);
   }
   for (const key of STRING_KEYS) {
     const raw = params.get(key);
-    if (raw) out[key] = raw;
+    if (raw && !isDefault(key, raw)) out[key] = raw;
   }
   return out as LeadFilters;
 }
@@ -32,7 +44,7 @@ export function parseLeadFilters(params: URLSearchParams): LeadFilters {
 export function leadFiltersToParams(filters: LeadFilters): URLSearchParams {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
-    if (value === undefined || value === null || value === "") continue;
+    if (value === undefined || value === null || value === "" || isDefault(key, value)) continue;
     if (Array.isArray(value)) value.forEach((v) => params.append(key, String(v)));
     else params.set(key, String(value));
   }

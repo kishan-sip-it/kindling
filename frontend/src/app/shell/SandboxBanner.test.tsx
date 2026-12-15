@@ -72,4 +72,21 @@ describe("SandboxBanner", () => {
     await waitFor(() => expect(posted[1]).toEqual({ path: "reset", body: null }));
     await waitFor(() => expect((client.getQueryData(qk.me()) as Me).workspace.id).toBe("d2"));
   });
+
+  it("in the shared demo-login workspace (no expiry) says it is shared and offers no switch or reset", async () => {
+    const shared = makeMe({
+      id: ADMIN_ID,
+      full_name: "Demo Admin",
+      role: "admin",
+      workspace: { id: "d9", name: "Demo login", is_demo: true, expires_at: null, settings: {} },
+    });
+    server.use(http.get(`${API}/users`, () => HttpResponse.json(team)));
+    const client = makeClient();
+    client.setQueryData(qk.me(), shared);
+    renderWithProviders(<SandboxBanner />, { client });
+    expect(await screen.findByText(/Shared demo workspace/)).toBeInTheDocument();
+    expect(screen.queryByText(/Only you can see it/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /View as/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start over" })).not.toBeInTheDocument();
+  });
 });

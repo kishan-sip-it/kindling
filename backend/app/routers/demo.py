@@ -36,7 +36,10 @@ class SwitchUserIn(BaseModel):
 
 
 def _require_demo(ctx: Ctx) -> None:
-    if not ctx.workspace.is_demo:
+    # Only a per-visitor sandbox (it has an expiry). The shared demo-login
+    # workspace (is_demo, no expiry) must never be reset (that deletes it,
+    # with its fixed accounts) or switched into another person.
+    if not ctx.workspace.is_demo or ctx.workspace.expires_at is None:
         raise AppError(403, "not_demo", "This only works in the demo.")
 
 

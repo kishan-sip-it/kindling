@@ -386,11 +386,11 @@ def purge_expired(db: Session, now: datetime, limit: Optional[int]) -> int:
 
 def delete_sandbox(db: Session, ws: Workspace) -> None:
     """Delete one demo workspace (Start over). Never a real one. Commits."""
-    if not ws.is_demo:
+    if not ws.is_demo or ws.expires_at is None:
         raise AppError(403, "not_demo", "This only works in the demo.")
     ws_id = str(ws.id)
     db.execute(
-        delete(Workspace).where(Workspace.id == ws_id, Workspace.is_demo.is_(True)),
+        delete(Workspace).where(Workspace.id == ws_id, Workspace.is_demo.is_(True), Workspace.expires_at.is_not(None)),
         execution_options={"synchronize_session": False},
     )
     db.commit()

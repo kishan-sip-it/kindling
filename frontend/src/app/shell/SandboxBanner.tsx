@@ -78,6 +78,16 @@ export function SandboxBanner() {
 
   if (!me || !isDemo) return null;
 
+  // The shared demo-login workspace never expires: no reset or switching there
+  // (the server refuses both), and it is not private to one visitor.
+  if (!me.workspace.expires_at) {
+    return (
+      <div role="region" aria-label="Demo" className="border-b border-line bg-ember-soft px-4 py-2 md:px-6 2xl:px-8">
+        <p className="text-sm text-ink">Shared demo workspace. Everyone with the demo login sees and changes the same data.</p>
+      </div>
+    );
+  }
+
   return (
     <div role="region" aria-label="Demo" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-ember-soft px-4 py-2 md:px-6 2xl:px-8">
       <p className="min-w-[16rem] flex-1 text-sm text-ink">
@@ -86,7 +96,7 @@ export function SandboxBanner() {
       <div className="flex flex-wrap gap-2">
         {target && (
           <Button size="sm" variant="secondary" loading={switchUser.isPending} onClick={() => switchUser.mutate(target.id)}>
-            {isAdmin ? "View as Riya (member)" : "View as you (admin)"}
+            {isAdmin ? `View as ${target.full_name.split(" ")[0]} (member)` : "View as you (admin)"}
           </Button>
         )}
         <Button size="sm" variant="ghost" loading={reset.isPending} onClick={() => reset.mutate()}>

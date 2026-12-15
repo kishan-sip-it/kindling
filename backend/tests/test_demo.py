@@ -318,3 +318,24 @@ def test_constants():
     assert demo_seed.MAX_LIVE_SANDBOXES == 300
     assert demo_seed.SANDBOX_TTL == timedelta(hours=24)
     assert demo_seed.SANDBOX_CAPS == {"leads": 500, "users": 10, "import_rows": 250}
+
+
+def test_shared_demo_login_workspace_cannot_be_reset_or_switched(db, monkeypatch):
+    import io
+
+    from app import cli
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("AdminDemo2026!\nMemberDemo2026!\n"))
+    assert cli.main(["demo-logins"], session=db) == 0
+    c = TestClient(app, base_url="http://testserver", headers={"X-Kindling": "1", "X-Real-IP": "10.9.9.9"})
+    assert c.post("/api/auth/login", json={"email": "admin@leadflow.demo", "password": "AdminDemo2026!"}).status_code == 200
+    member = db.scalars(select(User).where(User.email == "member@leadflow.demo")).one()
+    assert c.post("/api/demo/switch-user", json={"user_id": str(member.id)}).status_code == 403
+    assert c.post("/api/demo/reset").status_code == 403
+    # The workspace and both accounts are still there.
+    ws = db.scalars(select(Workspace).where(Workspace.slug == "demo-login")).one()
+    assert db.scalar(select(func.count()).select_from(User).where(User.workspace_id == ws.id)) == 2
+    from app.errors import AppError
+
+    with pytest.raises(AppError):
+        demo_seed.delete_sandbox(db, ws)

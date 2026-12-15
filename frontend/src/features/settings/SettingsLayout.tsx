@@ -1,8 +1,10 @@
-// Settings `/settings/*` (spec §7.10): a left sub-nav at ≥1024 and a
-// sideways list of sections above the page on smaller screens. Admin-only
-// sections are hidden from members (the routes also render "Admins only").
+// Settings `/settings/*` (spec §7.10): a left sub-nav at ≥1024. Below 1024
+// it is list-then-page: `/settings` is a full-width list of sections and each
+// section page has a "Back to Settings" link instead. Admin-only sections are
+// hidden from members (the routes also render "Admins only").
 import { useId, type ReactNode } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useSignedInMe } from "../../lib/useMe";
 import { cn } from "../../ui/cn";
 
@@ -14,23 +16,63 @@ const SECTIONS = [
   { to: "/settings/lost-reasons", label: "Lost reasons", admin: true },
 ];
 
+export const SETTINGS_WIDE_QUERY = "(min-width: 1024px)";
+
 export function SettingsLayout() {
   const me = useSignedInMe();
+  const wide = useMediaQuery(SETTINGS_WIDE_QUERY);
+  const { pathname } = useLocation();
   const sections = SECTIONS.filter((s) => !s.admin || me.role === "admin");
+  const isIndex = pathname.replace(/\/+$/, "") === "/settings";
+
+  if (!wide) {
+    if (isIndex)
+      return (
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <h1 className="font-display text-xl text-ink">Settings</h1>
+          <nav aria-label="Settings">
+            <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+              {sections.map((s) => (
+                <li key={s.to}>
+                  <Link to={s.to} className="flex min-h-[48px] items-center justify-between gap-4 px-4 text-base text-ink hover:bg-sunken">
+                    {s.label}
+                    <span aria-hidden className="text-ink-3">
+                      ›
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+      );
+    return (
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <Link to="/settings" className="flex min-h-[44px] items-center gap-1 self-start text-base text-ink-2 hover:text-ink">
+          <span aria-hidden>‹</span> Back to Settings
+        </Link>
+        <div className="min-w-0">
+          <Outlet />
+        </div>
+      </div>
+    );
+  }
+
+  if (isIndex) return <Navigate to="/settings/account" replace />;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4">
       <h1 className="font-display text-xl text-ink">Settings</h1>
-      <div className="flex min-w-0 flex-1 flex-col gap-4 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:items-start lg:gap-6">
-        <nav aria-label="Settings" className="scrollbar-none -mx-4 overflow-x-auto px-4 md:mx-0 md:px-0 lg:sticky lg:top-6">
-          <ul className="flex gap-1 border-b border-line lg:flex-col lg:border-b-0">
+      <div className="grid min-w-0 flex-1 grid-cols-[200px_minmax(0,1fr)] items-start gap-6">
+        <nav aria-label="Settings" className="sticky top-6">
+          <ul className="flex flex-col gap-1">
             {sections.map((s) => (
-              <li key={s.to} className="shrink-0">
+              <li key={s.to}>
                 <NavLink
                   to={s.to}
                   className={({ isActive }) =>
                     cn(
-                      "flex min-h-[44px] items-center whitespace-nowrap px-3 text-base md:min-h-9 lg:rounded-ctl lg:border-l-2 lg:border-transparent",
-                      isActive ? "border-b-2 border-ember font-semibold text-ember lg:border-b-0 lg:border-l-ember lg:bg-surface" : "text-ink-2 hover:text-ink",
+                      "flex min-h-9 items-center whitespace-nowrap rounded-ctl border-l-2 px-3 text-base",
+                      isActive ? "border-l-ember bg-surface font-semibold text-ember" : "border-transparent text-ink-2 hover:text-ink",
                     )
                   }
                 >

@@ -1,7 +1,7 @@
 // Every route of spec §8. Screens marked Placeholder are replaced by later
 // build steps (K17 app screens). Settings are code-split (spec §8).
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Outlet, ScrollRestoration, createBrowserRouter, type RouteObject } from "react-router-dom";
+import { Outlet, ScrollRestoration, createBrowserRouter, type RouteObject } from "react-router-dom";
 import { AppToaster } from "./AppToaster";
 import { RequireAdmin, RequireAuth, RequirePasswordChanged } from "./guards";
 import { ErrorPage } from "./pages/ErrorPage";
@@ -73,10 +73,10 @@ export const routes: RouteObject[] = [
                       { path: "/board", element: <BoardPage /> },
                       { path: "/tasks", element: <TasksPage /> },
                       { path: "/reports", element: page("Reports") },
-                      { path: "/settings", element: <Navigate to="/settings/account" replace /> },
                       {
                         element: <SettingsLayout />,
                         children: [
+                          { path: "/settings", element: null },
                           { path: "/settings/tags", element: lazyPage(<TagSettings />) },
                           { path: "/settings/account", element: lazyPage(<MyAccount />) },
                           {

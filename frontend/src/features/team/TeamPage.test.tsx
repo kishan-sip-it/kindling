@@ -106,6 +106,37 @@ describe("Team", () => {
     await waitFor(() => expect(sent).toEqual({ reassign_to: ASHA.id }));
   });
 
+  it("blocks Turn off when open tasks can't be counted, then counts all open tasks from total after Retry", async () => {
+    let fail = true;
+    let sent: unknown = null;
+    server.use(
+      http.get(`${API}/tasks`, () =>
+        fail
+          ? HttpResponse.json({ error: { code: "server_error", message: "boom", field: null }, request_id: "r" }, { status: 500 })
+          : HttpResponse.json({ items: [makeTask({ assignee: RIYA }), makeTask({ assignee: RIYA })], total: 150, page: 1, page_size: 100 }),
+      ),
+      http.post(`${API}/users/${RIYA.id}/deactivate`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ user: { ...ADMIN_TEAM[1], is_active: false }, reassigned_leads: 0, reassigned_tasks: 150 });
+      }),
+    );
+    renderTeam("admin", [ADMIN_TEAM[0], { ...ADMIN_TEAM[1], open_leads: 0 }]);
+    const table = await screen.findByRole("table", { name: "Team" });
+    const row = within(table).getByText("Riya Sharma").closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Actions for Riya Sharma" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Deactivate" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/Couldn't count their open tasks/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Turn off account" })).toBeDisabled();
+    expect(sent).toBeNull();
+    fail = false;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    expect(await within(dialog).findByText("Reassign their 0 open leads and 150 open tasks to:")).toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByLabelText(/Reassign their/), ASHA.id);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Turn off account" }));
+    await waitFor(() => expect(sent).toEqual({ reassign_to: ASHA.id }));
+  });
+
   it("shows the last-admin message when the role change is refused", async () => {
     server.use(
       http.patch(`${API}/users/${ASHA.id}`, () =>

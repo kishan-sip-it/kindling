@@ -22,7 +22,11 @@ export function DeactivateDialog({ user, team, onClose }: { user: TeamUser; team
     queryFn: () => api.get<Paged<Task>>("/api/tasks", { owner: user.id }),
   });
   const openLeads = user.open_leads ?? 0;
-  const openTasks = (tasks.data?.items ?? []).filter((t) => !t.done_at).length;
+  // Open tasks sort first; when the page holds no done task, every task counted
+  // in `total` is open (the page may be capped at 100 rows).
+  const items = tasks.data?.items ?? [];
+  const openInPage = items.filter((t) => !t.done_at).length;
+  const openTasks = openInPage === items.length ? Math.max(tasks.data?.total ?? 0, openInPage) : openInPage;
   const needsChoice = openLeads > 0 || openTasks > 0;
 
   const turnOff = useMutation({
@@ -36,7 +40,7 @@ export function DeactivateDialog({ user, team, onClose }: { user: TeamUser; team
   });
 
   function confirm() {
-    if (tasks.isPending) return;
+    if (tasks.isPending || tasks.isError) return;
     if (needsChoice && !target) return setError("Choose who takes over their work.");
     turnOff.mutate();
   }
@@ -52,7 +56,7 @@ export function DeactivateDialog({ user, team, onClose }: { user: TeamUser; team
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="danger" onClick={confirm} disabled={turnOff.isPending}>
+          <Button variant="danger" onClick={confirm} disabled={turnOff.isPending || tasks.isPending || tasks.isError}>
             Turn off account
           </Button>
         </>
@@ -62,6 +66,13 @@ export function DeactivateDialog({ user, team, onClose }: { user: TeamUser; team
         <p className="text-base text-ink">Turn off {user.full_name}'s account? They are signed out now and can't sign in.</p>
         {tasks.isPending ? (
           <p className="text-sm text-ink-3">Counting their open work…</p>
+        ) : tasks.isError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3">
+            <p className="text-sm font-semibold text-danger">Couldn't count their open tasks. Check your connection and try again.</p>
+            <Button variant="secondary" onClick={() => void tasks.refetch()} disabled={tasks.isFetching}>
+              Retry
+            </Button>
+          </div>
         ) : needsChoice ? (
           <Field label={`Reassign their ${plural(openLeads, "lead")} and ${plural(openTasks, "task")} to:`} error={error}>
             {(c) => (

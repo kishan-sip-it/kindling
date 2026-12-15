@@ -95,9 +95,9 @@ export function TabBar({ className }: { className?: string }) {
             </li>
           )}
           <li>
-            <Link to="/settings/account" onClick={() => setMoreOpen(false)} className="flex min-h-12 items-center gap-3 rounded-ctl px-2 text-md hover:bg-sunken">
+            <Link to="/settings" onClick={() => setMoreOpen(false)} className="flex min-h-12 items-center gap-3 rounded-ctl px-2 text-md hover:bg-sunken">
               <UserRound aria-hidden className="size-5 text-ink-3" strokeWidth={1.75} />
-              My account
+              Settings
             </Link>
           </li>
           <li>

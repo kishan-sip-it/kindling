@@ -130,3 +130,49 @@ export function localDatePlus(days: number, tz: string, now: Date = new Date()):
     .map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
+
+export interface TaskUpdateBody {
+  title?: string;
+  kind?: TaskKind;
+  due_at?: string | null;
+  due_has_time?: boolean;
+  assignee_id?: string | null;
+}
+
+/** PATCH /api/tasks/{id}: edits and week-strip reschedules (optimistic). */
+export function useUpdateTask() {
+  return useOptimistic<{ task: Task; body: TaskUpdateBody; message?: string }, Task>({
+    mutationFn: ({ task, body }) => api.patch(`/api/tasks/${task.id}`, body),
+    patches: ({ task, body }) => [
+      patchTaskLists(task.id, (t) => ({
+        ...t,
+        ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.kind !== undefined ? { kind: body.kind } : {}),
+        ...(body.due_at !== undefined && (body.due_at === null || body.due_at.includes("T")) ? { due_at: body.due_at } : {}),
+        ...(body.due_has_time !== undefined ? { due_has_time: body.due_has_time } : {}),
+      })),
+      ...touch(qk.today()),
+      ...leadKeys(task),
+    ],
+    successMessage: ({ message }) => message ?? "Task saved",
+  });
+}
+
+export function useDeleteTask() {
+  return useOptimistic<Task, void>({
+    mutationFn: (task) => api.del(`/api/tasks/${task.id}`),
+    patches: (task) => [
+      {
+        key: qk.tasks(),
+        update: (old) => {
+          if (!old || typeof old !== "object" || !Array.isArray((old as Paged<Task>).items)) return old;
+          const page = old as Paged<Task>;
+          return { ...page, items: page.items.filter((t) => t.id !== task.id), total: Math.max(0, page.total - 1) };
+        },
+      },
+      dropFromToday(task.id),
+      ...leadKeys(task),
+    ],
+    successMessage: (task) => `Deleted: ${task.title}`,
+  });
+}

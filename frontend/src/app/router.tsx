@@ -1,5 +1,6 @@
 // Every route of spec §8. Screens marked Placeholder are replaced by later
-// build steps (K15–K17 app screens).
+// build steps (K17 app screens). Settings are code-split (spec §8).
+import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Outlet, ScrollRestoration, createBrowserRouter, type RouteObject } from "react-router-dom";
 import { AppToaster } from "./AppToaster";
 import { RequireAdmin, RequireAuth, RequirePasswordChanged } from "./guards";
@@ -13,6 +14,10 @@ import { BoardPage } from "../features/board/BoardPage";
 import { LeadPage } from "../features/lead/LeadPage";
 import { LeadsPage } from "../features/leads/LeadsPage";
 import { TodayPage } from "../features/today/TodayPage";
+import { TasksPage } from "../features/tasks/TasksPage";
+import { TeamPage } from "../features/team/TeamPage";
+import { SettingsLayout } from "../features/settings/SettingsLayout";
+import { Skeleton } from "../ui/Skeleton";
 import { Placeholder } from "./pages/Placeholder";
 import { AppShell } from "./shell/AppShell";
 
@@ -27,6 +32,14 @@ function RootLayout() {
 }
 
 const page = (title: string) => <Placeholder title={title} />;
+
+const MyAccount = lazy(() => import("../features/settings/MyAccount").then((m) => ({ default: m.MyAccount })));
+const WorkspaceSettings = lazy(() => import("../features/settings/WorkspaceSettings").then((m) => ({ default: m.WorkspaceSettings })));
+const FormSettings = lazy(() => import("../features/settings/FormSettings").then((m) => ({ default: m.FormSettings })));
+const TagSettings = lazy(() => import("../features/settings/TagSettings").then((m) => ({ default: m.TagSettings })));
+const LostReasons = lazy(() => import("../features/settings/LostReasons").then((m) => ({ default: m.LostReasons })));
+
+const lazyPage = (node: ReactNode) => <Suspense fallback={<Skeleton lines={6} />}>{node}</Suspense>;
 
 export const routes: RouteObject[] = [
   {
@@ -58,19 +71,29 @@ export const routes: RouteObject[] = [
                       { path: "/leads/new", element: <LeadsPage newLead /> },
                       { path: "/leads/:id", element: <LeadPage /> },
                       { path: "/board", element: <BoardPage /> },
-                      { path: "/tasks", element: page("Tasks") },
+                      { path: "/tasks", element: <TasksPage /> },
                       { path: "/reports", element: page("Reports") },
                       { path: "/settings", element: <Navigate to="/settings/account" replace /> },
-                      { path: "/settings/tags", element: page("Tags") },
-                      { path: "/settings/account", element: page("My account") },
+                      {
+                        element: <SettingsLayout />,
+                        children: [
+                          { path: "/settings/tags", element: lazyPage(<TagSettings />) },
+                          { path: "/settings/account", element: lazyPage(<MyAccount />) },
+                          {
+                            element: <RequireAdmin />,
+                            children: [
+                              { path: "/settings/workspace", element: lazyPage(<WorkspaceSettings />) },
+                              { path: "/settings/form", element: lazyPage(<FormSettings />) },
+                              { path: "/settings/lost-reasons", element: lazyPage(<LostReasons />) },
+                            ],
+                          },
+                        ],
+                      },
                       {
                         element: <RequireAdmin />,
                         children: [
                           { path: "/leads/import", element: page("Import leads") },
-                          { path: "/team", element: page("Team") },
-                          { path: "/settings/workspace", element: page("Workspace") },
-                          { path: "/settings/form", element: page("Capture form") },
-                          { path: "/settings/lost-reasons", element: page("Lost reasons") },
+                          { path: "/team", element: <TeamPage /> },
                         ],
                       },
                     ],

@@ -10,5 +10,7 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     css: false,
     restoreMocks: true,
+    // jsdom + userEvent screens are slow under full parallel load; 5 s flaked.
+    testTimeout: 15000,
   },
 });

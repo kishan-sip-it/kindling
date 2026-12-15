@@ -77,8 +77,8 @@ npx playwright install chromium
 npx playwright test
 ```
 
-The end-to-end run starts its own servers (`uvicorn` on 127.0.0.1:58001 and
-`vite preview` on 127.0.0.1:54173) against the `kindling_e2e_test` database,
+The end-to-end run starts its own servers (`uvicorn` on 127.0.0.1:5308 and
+`vite preview` on 127.0.0.1:5307) against the `kindling_e2e_test` database,
 which it rebuilds from scratch each run. It covers the public form to a won
 deal, the demo and its isolation, lost reasons, a 300-row CSV import, CSV
 export escaping, team deactivation, admin-only screens, session expiry, and a

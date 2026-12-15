@@ -1,14 +1,14 @@
-// E2E (spec §10): uvicorn on 127.0.0.1:58001 + vite preview on 127.0.0.1:54173
+// E2E (spec §10): uvicorn on 127.0.0.1:5308 + vite preview on 127.0.0.1:5307
+// (override with E2E_API_PORT / E2E_WEB_PORT; must stay in 5299-5310)
 // against the kindling_e2e_test database. reuseExistingServer is false, so a
 // foreign server on a busy port fails the run instead of answering the tests.
 import { defineConfig, devices } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKEND_DIR as backend, PYTHON } from "./e2e/python";
+import { API_PORT, WEB_PORT } from "./e2e/ports";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const API_PORT = 58001;
-const WEB_PORT = 54173;
 const desktopChrome = devices["Desktop Chrome"];
 
 export default defineConfig({

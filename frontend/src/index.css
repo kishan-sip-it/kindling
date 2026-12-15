@@ -1,8 +1,85 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/fraunces/opsz.css";
+@import "./styles/tokens.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-html, body, #root {
-  height: 100%;
-  font-family: "Inter", system-ui, sans-serif;
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    @apply font-sans text-base antialiased;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  /* 2 px ember focus ring with 2 px offset (spec §7.0). */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* Inputs are 16 px on mobile so iOS does not zoom. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  @media (min-width: 768px) {
+    input,
+    select,
+    textarea {
+      font-size: 14px;
+    }
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+  }
+}
+
+@layer components {
+  .font-display {
+    font-variation-settings: "opsz" 72;
+    font-weight: 560;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .pop {
+    box-shadow: var(--shadow-pop);
+  }
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: var(--safe-bottom);
+  }
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes kf-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+.animate-progress {
+  animation: kf-progress 1.2s var(--ease) infinite;
 }

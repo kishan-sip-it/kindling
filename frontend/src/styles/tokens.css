@@ -1,0 +1,90 @@
+/* Paper and ember (spec §9). Light is the default; [data-theme="dark"] is set
+   on <html> by the theme preference, and theme "system" follows the OS. */
+:root {
+  color-scheme: light;
+  --bg: #f7f4ef;
+  --surface: #ffffff;
+  --sunken: #f1ece4;
+  --line: #e7e1d8;
+  --ink: #1f1a17;
+  --ink-2: #57534e;
+  --ink-3: #6b625a;
+  --ember: #c2410c;
+  --ember-ink: #ffffff;
+  --ember-soft: #fbe3d8;
+  --danger: #be123c;
+  --focus: #c2410c;
+  --shadow-pop: 0 8px 24px rgb(31 26 23 / 0.12), 0 1px 3px rgb(31 26 23 / 0.08);
+
+  /* Stage dot / pill background / pill text (text pairs ≥ 4.5:1). */
+  --stage-new-dot: #e9b949;
+  --stage-new-bg: #fbf3dc;
+  --stage-new-fg: #7a5a00;
+  --stage-contacted-dot: #e58a2b;
+  --stage-contacted-bg: #fcebd9;
+  --stage-contacted-fg: #8a4a0b;
+  --stage-qualified-dot: #d4561f;
+  --stage-qualified-bg: #fbe3d8;
+  --stage-qualified-fg: #9a3412;
+  --stage-won-dot: #9f1d12;
+  --stage-won-bg: #f8deda;
+  --stage-won-fg: #7f1d1d;
+  --stage-lost-dot: #a8a29e;
+  --stage-lost-bg: #f0eeec;
+  --stage-lost-fg: #57534e;
+
+  --dur: 150ms;
+  --ease: cubic-bezier(0, 0, 0.2, 1);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161210;
+  --surface: #1f1a17;
+  --sunken: #1a1613;
+  --line: #352d27;
+  --ink: #f3eee8;
+  --ink-2: #c9c0b6;
+  --ink-3: #a39a90;
+  --ember: #f07a3a;
+  --ember-ink: #1f1a17;
+  --ember-soft: #3a2218;
+  --danger: #fb7185;
+  --focus: #f07a3a;
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+    color-scheme: dark;
+    --bg: #161210;
+    --surface: #1f1a17;
+    --sunken: #1a1613;
+    --line: #352d27;
+    --ink: #f3eee8;
+    --ink-2: #c9c0b6;
+    --ink-3: #a39a90;
+    --ember: #f07a3a;
+    --ember-ink: #1f1a17;
+    --ember-soft: #3a2218;
+    --danger: #fb7185;
+    --focus: #f07a3a;
+    --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}

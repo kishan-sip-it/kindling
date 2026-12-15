@@ -14,3 +14,7 @@ backend/.env
 frontend/node_modules/
 .vercel
 .env*
+
+# Frontend build output
+frontend/dist/
+frontend/coverage/

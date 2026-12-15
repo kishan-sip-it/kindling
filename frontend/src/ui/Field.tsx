@@ -31,7 +31,8 @@ export function Field({
     <div className={cn("flex flex-col gap-1.5", className)}>
       <label htmlFor={id} className="text-sm font-semibold text-ink">
         {label}
-        {optional && <span className="ml-1 font-normal text-ink-3">(optional)</span>}
+        {/* The space keeps the accessible name "Phone (optional)", not "Phone(optional)". */}
+        {optional && <> <span className="font-normal text-ink-3">(optional)</span></>}
       </label>
       {children({ id, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy })}
       {hint && !error && (

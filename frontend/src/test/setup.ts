@@ -30,6 +30,8 @@ if (!("ResizeObserver" in window)) {
   Object.defineProperty(window, "ResizeObserver", { writable: true, value: ResizeObserverStub });
 }
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+// jsdom logs "Not implemented" for scrollTo (ScrollRestoration calls it).
+Object.defineProperty(window, "scrollTo", { writable: true, value: () => {} });
 if (!Element.prototype.hasPointerCapture) Element.prototype.hasPointerCapture = () => false;
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));

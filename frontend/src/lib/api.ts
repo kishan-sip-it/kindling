@@ -20,14 +20,24 @@ export class ApiError extends Error {
   readonly code: string;
   readonly field: string | null;
   readonly requestId: string | null;
+  /** Seconds from the Retry-After header (429), else null. */
+  readonly retryAfter: number | null;
 
-  constructor(status: number, code: string, message: string, field: string | null = null, requestId: string | null = null) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    field: string | null = null,
+    requestId: string | null = null,
+    retryAfter: number | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.field = field;
     this.requestId = requestId;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -83,12 +93,14 @@ function toApiError(response: Response, body: unknown): ApiError {
   const parsed = (body && typeof body === "object" ? body : {}) as ErrorBody;
   const requestId = parsed.request_id ?? response.headers.get("X-Request-ID");
   const err = parsed.error;
+  const retryHeader = Number.parseInt(response.headers.get("Retry-After") ?? "", 10);
+  const retryAfter = Number.isFinite(retryHeader) && retryHeader >= 0 ? retryHeader : null;
   if (err?.code) {
-    return new ApiError(response.status, err.code, err.message ?? GENERIC_MESSAGE, err.field ?? null, requestId);
+    return new ApiError(response.status, err.code, err.message ?? GENERIC_MESSAGE, err.field ?? null, requestId, retryAfter);
   }
   // Not our error shape (a proxy page, a crash): never show its text.
   const code = response.status >= 500 ? "internal" : `http_${response.status}`;
-  return new ApiError(response.status, code, GENERIC_MESSAGE, null, requestId);
+  return new ApiError(response.status, code, GENERIC_MESSAGE, null, requestId, retryAfter);
 }
 
 async function request<T>(method: string, path: string, body?: unknown, params?: QueryParams, opts: RequestOptions = {}): Promise<T> {

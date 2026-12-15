@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { Toaster } from "sonner";
+import { TooltipProvider } from "../ui/Tooltip";
 
 export function makeClient(): QueryClient {
   return new QueryClient({
@@ -13,10 +14,12 @@ export function makeClient(): QueryClient {
 export function Providers({ client, children, path = "/" }: { client: QueryClient; children: ReactNode; path?: string }) {
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        {children}
-        <Toaster />
-      </MemoryRouter>
+      <TooltipProvider delayDuration={300}>
+        <MemoryRouter initialEntries={[path]}>
+          {children}
+          <Toaster />
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>
   );
 }

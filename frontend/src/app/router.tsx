@@ -1,11 +1,15 @@
 // Every route of spec §8. Screens marked Placeholder are replaced by later
-// build steps (K13 public screens, K14–K17 app screens).
+// build steps (K14–K17 app screens).
 import { Navigate, Outlet, ScrollRestoration, createBrowserRouter, type RouteObject } from "react-router-dom";
 import { AppToaster } from "./AppToaster";
 import { RequireAdmin, RequireAuth, RequirePasswordChanged } from "./guards";
 import { ErrorPage } from "./pages/ErrorPage";
 import { NotFound } from "./pages/NotFound";
-import { Placeholder, PublicPlaceholder } from "./pages/Placeholder";
+import { ChangePassword } from "../features/auth/ChangePassword";
+import { Login } from "../features/auth/Login";
+import { HostedForm } from "../features/public/HostedForm";
+import { Landing } from "../features/public/Landing";
+import { Placeholder } from "./pages/Placeholder";
 import { AppShell } from "./shell/AppShell";
 
 function RootLayout() {
@@ -26,14 +30,15 @@ export const routes: RouteObject[] = [
     errorElement: <ErrorPage standalone />,
     children: [
       // Public
-      { path: "/", element: <PublicPlaceholder title="Kindling" /> },
-      { path: "/login", element: <PublicPlaceholder title="Sign in" /> },
-      { path: "/f/:formKey", element: <PublicPlaceholder title="Contact form" /> },
-      { path: "/contact", element: <PublicPlaceholder title="Contact form" /> },
+      { path: "/", element: <Landing /> },
+      { path: "/login", element: <Login /> },
+      { path: "/f/:formKey", element: <HostedForm /> },
+      // The reserved key "main" resolves to the main workspace (spec §4.2 Public).
+      { path: "/contact", element: <HostedForm formKey="main" /> },
       {
         element: <RequireAuth />,
         children: [
-          { path: "/change-password", element: <PublicPlaceholder title="Choose a new password" /> },
+          { path: "/change-password", element: <ChangePassword /> },
           {
             element: <RequirePasswordChanged />,
             children: [

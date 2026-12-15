@@ -37,5 +37,7 @@ export function useNavBadges(): { today: number; tasks: number } {
 
 export function badgeLabel(item: NavItem, count: number): string {
   if (!item.badge || count <= 0) return item.label;
-  return item.badge === "today" ? `${item.label}, ${count} need attention` : `${item.label}, ${count} overdue`;
+  // Same number as the visible badge ("99+"), so the name contains the visible text (WCAG 2.5.3).
+  const shown = count > 99 ? "99+" : String(count);
+  return item.badge === "today" ? `${item.label}, ${shown} need attention` : `${item.label}, ${shown} overdue`;
 }

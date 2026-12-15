@@ -54,6 +54,7 @@ function Block({
   loading,
   chart,
   table,
+  third,
 }: {
   id: string;
   title: string;
@@ -61,11 +62,13 @@ function Block({
   loading: boolean;
   chart: ReactNode;
   table: ReactNode;
+  /** Marks a block in the third grid column at >=1600 (E2E layout check). */
+  third?: boolean;
 }) {
   const [showTable, setShowTable] = useState(false);
   const delayed = useDelayed();
   return (
-    <section aria-labelledby={`${id}-title`} className={cn("flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-4", className)}>
+    <section data-third-column={third || undefined} aria-labelledby={`${id}-title`} className={cn("flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-4", className)}>
       <div className="flex items-center justify-between gap-3">
         <h2 id={`${id}-title`} className="text-md font-semibold text-ink">
           {title}
@@ -201,6 +204,7 @@ export function ReportsPage() {
           />
           <Block
             id="sources"
+            third
             title="Sources"
             loading={!sources.data}
             chart={

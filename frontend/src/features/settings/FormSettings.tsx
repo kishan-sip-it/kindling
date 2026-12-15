@@ -63,7 +63,7 @@ export function FormSettings() {
         </div>
       </SettingsPanel>
       {wide && (
-        <SettingsPanel id="form-preview" title="Live preview" className="xl:col-span-2 2xl:col-span-1 2xl:row-span-2">
+        <SettingsPanel id="form-preview" title="Live preview" third className="xl:col-span-2 2xl:col-span-1 2xl:row-span-2">
           <iframe src={`/f/${key}`} title="Capture form preview" className="h-[640px] w-full rounded-ctl border border-line bg-bg" />
         </SettingsPanel>
       )}

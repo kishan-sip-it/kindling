@@ -23,6 +23,7 @@ export function Rail({ className }: { className?: string }) {
 
   return (
     <aside
+      data-rail
       className={cn(
         "sticky top-0 h-dvh shrink-0 flex-col border-r border-line bg-surface",
         "w-rail-icon xl:w-rail 2xl:w-rail-wide",
@@ -74,7 +75,7 @@ export function Rail({ className }: { className?: string }) {
                   }
                 >
                   <Icon aria-hidden className="size-5 shrink-0" strokeWidth={1.75} />
-                  <span className={flyout}>{item.label}</span>
+                  <span className={flyout}>{item.label}</span>{" "}
                   {count > 0 && (
                     <span
                       aria-hidden

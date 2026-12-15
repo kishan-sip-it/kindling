@@ -156,7 +156,7 @@ export function TodayPage() {
             <div className="flex min-w-0 flex-col gap-4 xl:col-span-5 2xl:col-span-1 2xl:gap-6">
               <TriageList leads={data.triage} total={data.triage_total} viewAll={links.triage} />
             </div>
-            <div className="flex min-w-0 flex-col gap-4 xl:col-span-5 2xl:col-span-1 2xl:gap-6">
+            <div data-third-column className="flex min-w-0 flex-col gap-4 xl:col-span-5 2xl:col-span-1 2xl:gap-6">
               <GoingCold leads={data.going_cold} total={data.going_cold_total} viewAll={links.goingCold} />
               <NoNextStep leads={data.no_next_step} total={data.no_next_step_total} viewAll={links.noNextStep} />
             </div>

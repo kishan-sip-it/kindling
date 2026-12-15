@@ -33,6 +33,7 @@ export function BoardColumn({
   onLoadMore,
   loadingMore,
   className,
+  third,
 }: {
   column: PipelineColumn;
   mode: StageLabelMode;
@@ -41,6 +42,8 @@ export function BoardColumn({
   onLoadMore?: () => void;
   loadingMore?: boolean;
   className?: string;
+  /** Marks the third full column at >=1600 (E2E layout check). */
+  third?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.status });
   const stage = getStage(column.status);
@@ -48,6 +51,7 @@ export function BoardColumn({
   return (
     <section
       ref={setNodeRef}
+      data-third-column={third || undefined}
       aria-label={stageLabel(column.status, mode)}
       className={cn(
         "flex min-w-0 flex-col gap-3 rounded-card border-t-2 bg-sunken p-2 transition-shadow duration-150",

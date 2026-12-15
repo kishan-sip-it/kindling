@@ -36,7 +36,7 @@ export function BarList({ items, label }: { items: BarItem[]; label: string }) {
             className={"flex flex-col gap-1 rounded-ctl px-2 py-1.5 hover:bg-sunken" + (item.highlight ? " bg-ember-soft" : "")}
           >
             <span className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="min-w-0 truncate text-ink">{item.label}</span>
+              <span className="min-w-0 truncate text-ink">{item.label}</span>{" "}
               <span className="num shrink-0 text-ink-2">
                 {item.display}
                 {item.detail && <span className="text-ink-3"> · {item.detail}</span>}

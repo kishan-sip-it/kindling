@@ -101,16 +101,17 @@ export function Timeline({ lead, mode, tz }: { lead: LeadDetail; mode: StageLabe
       {isError && <p className="text-sm text-danger">Couldn't load the timeline. Reload to try again.</p>}
       {!data && !isError && <Skeleton lines={4} className="h-10" />}
       {data && !items.some((i) => i.type === "activity") && <p className="text-sm text-ink-2">{EMPTY_TIMELINE}</p>}
-      <div role="feed" aria-label="Timeline" aria-busy={!data} className="flex flex-col gap-4">
+      {/* A labelled section, not role=feed: a feed may own only articles, and the day headings sit between them. */}
+      <section aria-label="Timeline" aria-busy={!data} className="flex flex-col gap-4">
         {groups.map((g) => (
-          <section key={g.key} aria-label={dayHeading(g.key, tz)} className="flex flex-col gap-2">
+          <div key={g.key} className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold text-ink-3">{dayHeading(g.key, tz)}</h3>
             {g.items.map((item) => (
               <Entry key={`${item.type}-${item.id}`} item={item} mode={mode} />
             ))}
-          </section>
+          </div>
         ))}
-      </div>
+      </section>
       {(lead.message || utm) && (
         <section aria-labelledby="how-it-started" className="rounded-card border border-dashed border-line p-3">
           <h3 id="how-it-started" className="text-xs font-semibold text-ink-3">

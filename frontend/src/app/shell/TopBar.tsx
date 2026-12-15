@@ -13,11 +13,11 @@ export function TopBar({ className }: { className?: string }) {
   const me = useSignedInMe();
   const { search } = useShellActions();
   return (
-    <header className={cn("sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface px-4", className)}>
+    <header data-top-bar className={cn("sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface px-4", className)}>
       <Link to="/today" className="flex min-w-0 flex-1 items-center gap-2" aria-label={`Kindling, ${me.workspace.name}`}>
         <FlameMark className="size-7" />
         <span className="min-w-0">
-          <span className="font-display block text-md leading-tight text-ink">Kindling</span>
+          <span className="font-display block text-md leading-tight text-ink">Kindling</span>{" "}
           <span className="block truncate text-xs text-ink-3">{me.workspace.name}</span>
         </span>
       </Link>

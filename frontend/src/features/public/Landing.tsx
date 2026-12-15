@@ -124,7 +124,7 @@ export function Landing() {
           </div>
         </section>
 
-        <section aria-label="Capture, follow up, close" className="hidden border-t border-line 2xl:grid 2xl:grid-cols-3">
+        <section data-third-column aria-label="Capture, follow up, close" className="hidden border-t border-line 2xl:grid 2xl:grid-cols-3">
           {STRIP.map((item, i) => (
             <div key={item.title} className={i > 0 ? "flex flex-col gap-4 border-l border-line px-8 py-10" : "flex flex-col gap-4 px-8 py-10"}>
               <div className="flex flex-col gap-1">

@@ -278,6 +278,7 @@ export function PreviewPane({
 }) {
   return (
     <aside
+      data-third-column
       aria-label={leadId ? "Lead preview" : "Filter summary"}
       className="sticky top-0 flex h-dvh w-[440px] shrink-0 flex-col overflow-y-auto border-l border-line bg-surface p-6"
     >

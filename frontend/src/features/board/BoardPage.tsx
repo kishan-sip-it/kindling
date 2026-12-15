@@ -271,8 +271,8 @@ export function BoardPage() {
     );
   } else {
     body = (
-      <div className="flex flex-1 items-stretch gap-3 overflow-x-auto pb-2">
-        {columns.map((c) => {
+      <div className="relative flex flex-1 items-stretch gap-3 overflow-x-auto pb-2">
+        {columns.map((c, i) => {
           const slim = !wide && SLIM_STAGES.includes(c.status) && !expanded.has(c.status);
           if (slim) {
             return (
@@ -294,6 +294,7 @@ export function BoardPage() {
               onLoadMore={() => loadMore(c)}
               loadingMore={loadingMore === c.status}
               className="min-w-[220px] flex-1 basis-0"
+              third={wide && i === 2}
             >
               {c.items.map((lead) => (
                 <BoardCard key={lead.id} lead={lead} {...cardProps} />

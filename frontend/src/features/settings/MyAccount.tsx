@@ -163,7 +163,7 @@ function Preferences({ me }: { me: Me }) {
   const prefs = me.prefs ?? {};
   const theme = prefs.theme ?? "light";
   return (
-    <SettingsPanel id="prefs-title" title="Preferences">
+    <SettingsPanel id="prefs-title" title="Preferences" third>
       <Switch
         label="Notifications"
         hint="Show the bell badge for new leads, assignments and overdue tasks."

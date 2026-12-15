@@ -6,11 +6,6 @@ import type { StageLabelMode } from "../../lib/types";
 import { Bar } from "./BarList";
 import type { FunnelRow } from "./reportTypes";
 
-export function funnelLinkLabel(row: FunnelRow, mode: StageLabelMode): string {
-  const dropped = row.dropped ? `, ${row.dropped} dropped` : "";
-  return `${stageLabel(row.status, mode)}: ${row.count} leads${dropped}`;
-}
-
 export function FunnelChart({ rows, mode }: { rows: FunnelRow[]; mode: StageLabelMode }) {
   const max = Math.max(0, ...rows.map((r) => r.count));
   return (
@@ -19,17 +14,18 @@ export function FunnelChart({ rows, mode }: { rows: FunnelRow[]; mode: StageLabe
         <li key={row.status}>
           <Link
             to={`/leads?${row.filter}`}
-            aria-label={funnelLinkLabel(row, mode)}
             className="grid grid-cols-[7rem_1fr_auto] items-center gap-3 rounded-ctl px-2 py-1.5 hover:bg-sunken"
           >
             <span className="flex items-center gap-2 text-sm text-ink">
               <span aria-hidden className="size-2 rounded-full" style={{ background: `var(--stage-${row.status}-dot)` }} />
               {stageLabel(row.status, mode)}
-            </span>
+            </span>{" "}
             <Bar value={row.count} max={max} color={`var(--stage-${row.status}-dot)`} />
             <span className="num w-20 text-right text-sm text-ink-2">
               {row.count}
-              {row.dropped ? <span className="text-ink-3"> −{row.dropped}</span> : null}
+              {row.dropped ? <span aria-hidden className="text-ink-3"> −{row.dropped}</span> : null}
+{" "}
+              <span className="sr-only">{row.dropped ? `leads, ${row.dropped} dropped` : "leads"}</span>
             </span>
           </Link>
         </li>

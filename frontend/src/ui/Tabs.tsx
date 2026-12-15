@@ -30,12 +30,14 @@ export function Tabs({
           <RT.Trigger
             key={t.value}
             value={t.value}
+            // Tabs used as a view switch render no panel; an aria-controls to a missing id is invalid ARIA.
+            {...(t.content === undefined ? { "aria-controls": undefined } : {})}
             className={cn(
               "-mb-px inline-flex min-h-[44px] md:min-h-9 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-base text-ink-2",
               "hover:text-ink data-[state=active]:border-ember data-[state=active]:font-semibold data-[state=active]:text-ink",
             )}
           >
-            {t.label}
+            {t.label}{" "}
             {t.count !== undefined && <span className="num text-sm text-ink-3">{t.count}</span>}
           </RT.Trigger>
         ))}

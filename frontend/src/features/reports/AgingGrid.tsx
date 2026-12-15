@@ -34,7 +34,8 @@ export function AgingGrid({ rows, mode }: { rows: AgingRow[]; mode: StageLabelMo
                 className="num flex h-11 items-center justify-center rounded-ctl border border-line hover:border-ember"
                 style={{
                   background: cell.count ? `color-mix(in srgb, var(--ember) ${Math.round(12 + share * 68)}%, var(--surface))` : undefined,
-                  color: share > 0.55 ? "var(--ember-ink)" : undefined,
+                  // Ink text on every shade: white on the ember mix stays under 4.5:1 (axe color-contrast).
+                  color: "var(--ink)",
                 }}
               >
                 {cell.count}

@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { isApiError } from "../../lib/api";
 import type { StageKey } from "../../lib/types";
+import { useHideFab } from "../../app/shell/fab";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/useMediaQuery";
 import { useSignedInMe } from "../../lib/useMe";
 import { Button, buttonClass } from "../../ui/Button";
@@ -38,6 +39,8 @@ export function LeadPage() {
   const mode = me.workspace.settings.stage_label_mode ?? "themed";
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const wide = useMediaQuery(WIDE_QUERY);
+  // Phones: the lead's own action bar sits above the tab bar, where the "+" would float.
+  useHideFab(!desktop);
   const { data: lead, error } = useLeadDetail(id);
   const changeStage = useChangeStage();
   const claim = useClaim();
@@ -140,7 +143,7 @@ export function LeadPage() {
         <div
           role="toolbar"
           aria-label="Lead actions"
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 gap-2 border-t border-line bg-surface px-4 pb-safe pt-2"
+          className="fixed inset-x-0 bottom-[calc(56px+var(--safe-bottom))] z-30 grid grid-cols-3 gap-2 border-t border-line bg-surface px-4 py-2"
         >
           {unassigned ? (
             <Button variant="primary" onClick={() => claim.mutate({ lead })}>
@@ -192,7 +195,7 @@ export function LeadPage() {
           {tags}
         </aside>
         {main}
-        <aside aria-label="Next step and tasks" className={`${rail} border-l`}>
+        <aside data-third-column aria-label="Next step and tasks" className={`${rail} border-l`}>
           {next}
           {tasks}
           <RelatedLeads leadId={lead.id} mode={mode} />

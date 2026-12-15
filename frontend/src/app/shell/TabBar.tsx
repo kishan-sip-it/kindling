@@ -39,7 +39,7 @@ export function TabBar({ className }: { className?: string }) {
               <li key={item.to} className="flex flex-1">
                 <NavLink to={item.to} aria-label={badgeLabel(item, count)} className={({ isActive }) => tabClass(isActive)}>
                   <Icon aria-hidden className="size-5" strokeWidth={1.75} />
-                  <span aria-hidden>{item.label}</span>
+                  <span aria-hidden>{item.label}</span>{" "}
                   {count > 0 && (
                     <span aria-hidden className="num absolute left-1/2 top-1.5 ml-2 min-w-4 rounded-full bg-ember px-1 text-center text-[11px] font-semibold leading-4 text-ember-ink">
                       {count > 99 ? "99+" : count}

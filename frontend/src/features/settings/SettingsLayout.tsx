@@ -91,9 +91,24 @@ export function SettingsLayout() {
 }
 
 /** A titled card that fills its grid cell. */
-export function SettingsPanel({ title, id, description, children, className }: { title: string; id: string; description?: ReactNode; children: ReactNode; className?: string }) {
+export function SettingsPanel({
+  title,
+  id,
+  description,
+  children,
+  className,
+  third,
+}: {
+  title: string;
+  id: string;
+  description?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  /** Marks the panel in the third grid column at >=1600 (E2E layout check). */
+  third?: boolean;
+}) {
   return (
-    <section aria-labelledby={id} className={cn("flex min-w-0 flex-col gap-4 rounded-card border border-line bg-surface p-4 md:p-6", className)}>
+    <section data-third-column={third || undefined} aria-labelledby={id} className={cn("flex min-w-0 flex-col gap-4 rounded-card border border-line bg-surface p-4 md:p-6", className)}>
       <div className="flex flex-col gap-1">
         <h2 id={id} className="text-md font-semibold text-ink">
           {title}

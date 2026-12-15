@@ -119,7 +119,7 @@ describe("Board", () => {
     expect(within(won).getByText("Chitra Rao")).toBeInTheDocument();
     expect(within(won).queryByText("Dev Patel")).not.toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(within(won).getByRole("button", { name: "Show all Ablaze leads" }));
+    await user.click(within(won).getByRole("button", { name: /^Show all Ablaze/ }));
     expect(column("Ablaze")).not.toHaveClass("w-[120px]");
     expect(within(column("Ablaze")).getByRole("link", { name: "Dev Patel" })).toBeInTheDocument();
   });

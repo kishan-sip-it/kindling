@@ -90,7 +90,7 @@ function TeamAdmin() {
       {wide ? (
         <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_400px] items-start gap-6">
           {list}
-          <aside aria-label="Add member and recent changes" className="flex flex-col gap-6">
+          <aside data-third-column aria-label="Add member and recent changes" className="flex flex-col gap-6">
             <section aria-labelledby="add-title" className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">
               <h2 id="add-title" className="text-base font-semibold text-ink">
                 Add member

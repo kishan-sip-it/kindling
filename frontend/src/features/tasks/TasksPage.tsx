@@ -134,7 +134,7 @@ export function TasksPage() {
 
   const counts = GROUPS.map((g) => ({ ...g, n: tasks.filter((t) => (t.done_at ? "done" : t.bucket) === g.bucket).length }));
   const sidePane = (
-    <aside aria-label="Task detail" className="flex min-w-0 flex-col gap-6 border-line xl:sticky xl:top-0 xl:max-h-dvh xl:overflow-y-auto">
+    <aside data-third-column={week || undefined} aria-label="Task detail" className="flex min-w-0 flex-col gap-6 border-line xl:sticky xl:top-0 xl:max-h-dvh xl:overflow-y-auto">
       {selected ? (
         <>
           <section aria-labelledby="pane-task" className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4">

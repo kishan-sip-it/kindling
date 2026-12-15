@@ -18,3 +18,7 @@ frontend/node_modules/
 # Frontend build output
 frontend/dist/
 frontend/coverage/
+
+# Playwright output
+frontend/test-results/
+frontend/playwright-report/

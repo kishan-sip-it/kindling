@@ -100,7 +100,7 @@ describe("Lead detail", () => {
     await user.type(box, "Sent the quote");
     await user.keyboard("{Control>}{Enter}{/Control}");
     // Before the server answers, the entry is already first.
-    const entries = within(screen.getByRole("feed", { name: "Timeline" })).getAllByRole("article");
+    const entries = within(screen.getByRole("region", { name: "Timeline" })).getAllByRole("article");
     expect(entries[0]).toHaveTextContent("Sent the quote");
     expect(entries[1]).toHaveTextContent("Rang twice");
     await waitFor(() => expect(posts).toHaveLength(1));

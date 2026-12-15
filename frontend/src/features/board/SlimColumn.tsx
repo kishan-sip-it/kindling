@@ -33,13 +33,13 @@ export function SlimColumn({
       <button
         type="button"
         aria-expanded={false}
-        aria-label={`Show all ${label} leads`}
         title={stageTooltip(column.status)}
         onClick={onExpand}
         className="flex flex-1 flex-col items-start gap-2 rounded-card p-3 text-left hover:bg-sunken"
       >
+        <span className="sr-only">Show all</span>{" "}
         <span className="flex w-full items-center justify-between gap-1 text-sm font-semibold text-ink">
-          <span className="truncate">{label}</span>
+          <span className="truncate">{label}</span>{" "}
           <span className="num font-normal text-ink-3">{column.count}</span>
         </span>
         <HeatBar stage={column.status} />

@@ -81,8 +81,10 @@ function Status({ user }: { user: TeamUser }) {
 const lastLogin = (u: TeamUser) => (u.last_login_at ? formatRelative(u.last_login_at) : "Never");
 
 export function TeamTable({ users, meId, actions }: { users: TeamUser[]; meId: string; actions: RowActions }) {
+  // relative: the sr-only header text is absolutely positioned; without a
+  // containing block here it escapes the scroller and widens the page.
   return (
-    <div className="min-w-0 overflow-x-auto rounded-card border border-line bg-surface">
+    <div className="relative min-w-0 overflow-x-auto rounded-card border border-line bg-surface">
       <table aria-label="Team" className="w-full border-collapse text-left">
         <thead>
           <tr className="border-b border-line text-xs text-ink-3">

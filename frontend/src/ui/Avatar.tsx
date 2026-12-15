@@ -17,9 +17,14 @@ export function Avatar({ name, size = "md", className }: { name: string | null |
       role="img"
       aria-label={name}
       title={name}
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full border border-line bg-sunken font-semibold text-ink-2", dims, className)}
-    >
-      {initials(name)}
-    </span>
+      data-initials={initials(name)}
+      // Initials come from CSS so a labelled button or link around the avatar
+      // never shows text that its label lacks (WCAG 2.5.3, axe label-content-name-mismatch).
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center rounded-full border border-line bg-sunken font-semibold text-ink-2 before:content-[attr(data-initials)]",
+        dims,
+        className,
+      )}
+    />
   );
 }

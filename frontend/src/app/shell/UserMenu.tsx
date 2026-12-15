@@ -25,7 +25,7 @@ export function UserMenu({ compact = false, className }: { compact?: boolean; cl
       trigger={
         <button
           type="button"
-          aria-label={`Account: ${me.full_name}`}
+          aria-label={compact ? `Account: ${me.full_name}` : `Account: ${me.full_name}, ${me.role === "admin" ? "Admin" : "Member"}`}
           className={cn(
             "flex min-h-[44px] items-center gap-2 rounded-ctl text-left hover:bg-sunken",
             compact ? "size-11 justify-center" : "w-full px-2",
@@ -36,7 +36,7 @@ export function UserMenu({ compact = false, className }: { compact?: boolean; cl
           {!compact && (
             <>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-ink">{me.full_name}</span>
+                <span className="block truncate text-sm font-semibold text-ink">{me.full_name}</span>{" "}
                 <span className="block truncate text-xs text-ink-3">{me.role === "admin" ? "Admin" : "Member"}</span>
               </span>
               <ChevronsUpDown aria-hidden className="size-4 text-ink-3" strokeWidth={1.75} />

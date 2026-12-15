@@ -1,107 +1,103 @@
-# Kindling — Lead Management App
+# Kindling — sales desk for small teams
 
-**Digital Heroes · Full Stack Development · Task A**
+Kindling is the daily desk for a 3–10 person sales team: catch every lead from
+a public form, follow up on time, and see the whole pipeline. It has a Today
+screen (follow-ups, first responses, triage, leads going cold), a lead list
+and a board from Spark to Ablaze, a lead page with a timeline and next steps,
+tasks, reports, team admin and settings.
 
-A lead management application a small sales team could actually use: a public capture form, an authenticated app with admin/member roles, a lead pipeline with assignment and notes, a documented JSON API, automated tests, and a live deployment.
+Stages are stored as `new / contacted / qualified / won / lost` and shown as
+**Spark → Warming → Catching → Ablaze / Ash** (a workspace setting switches to
+the plain names; tooltips always show both).
 
-## Why "Kindling"
-The brief's own words: "many people are working on this exact brief right now." A generic blue-and-slate SaaS dashboard called "LeadFlow" is exactly what that produces at scale. Kindling reframes the pipeline as a spark-to-fire progression — Spark → Warming → Catching → Ablaze / Ash instead of New → Contacted → Qualified → Won / Lost — paired with a warm stone/amber palette and a serif display font (Fraunces) instead of the default all-sans SaaS look. The underlying data model stays plain and functional (the database still just stores `new`/`contacted`/`qualified`/`won`/`lost` — see `models.py`); only the presentation layer carries the theme, so the architecture isn't compromised for the sake of branding.
+## Live
 
-## Live URL
-📍 *https://kindling1.netlify.app/*
+Live URL: *(the owner adds it after cutover; see `docs/DEPLOY.md`)*
 
-**Demo credentials:**
-| Role | Email | Password |
-|---|---|---|
-| Admin | `admin@leadflow.demo` | `AdminDemo123!` |
-| Member | `member@leadflow.demo` | `MemberDemo123!` |
-
-## Permission model
-This isn't specified beyond "two roles" in the brief, so here's the concrete policy implemented:
-- **Admin** — full access to every lead; can assign a lead to any member; can create new user accounts.
-- **Member** — can view every lead (team visibility); can only change status or add notes on leads assigned to *them*; can self-claim an unassigned lead, but cannot assign a lead to a different member (only an admin can do that or reassign an already-claimed lead).
+**Click "Try the live demo".** It creates a private sandbox workspace with
+sample data (40 leads, tasks, a timeline) that only you can see and that
+resets after 24 hours. No sign-up, and no shared demo password exists
+anywhere.
 
 ## Architecture
-- **Backend**: FastAPI, SQLAlchemy, PostgreSQL, JWT auth (python-jose), bcrypt password hashing.
-  - `routers/` — thin controllers only (parse → call a service → return).
-  - `services/` — all business logic and permission rules, unit-tested with no HTTP server involved.
-  - `models.py` — User, Lead, Note, ActivityLog. Every status/assignment/note change writes an `ActivityLog` row automatically.
-- **Frontend**: React, Redux Toolkit (auth session), React Router, Tailwind CSS.
 
-## API reference
-
-| Endpoint | Method | Auth | Purpose |
-|---|---|---|---|
-| `/api/public/leads` | POST | None | Public lead capture form |
-| `/api/auth/login` | POST | None | Returns a JWT + role |
-| `/api/users` | POST | Admin | Create a member/admin account |
-| `/api/users` | GET | Any | List users (for the assign dropdown) |
-| `/api/leads` | GET | Any | Paginated, filterable list — `?status=&assigned_to_id=&search=&page=&page_size=` |
-| `/api/leads/{id}` | GET | Any | Lead detail incl. notes + activity trail |
-| `/api/leads/{id}/status` | PATCH | Any* | Change status (*only if assigned to you, or admin) |
-| `/api/leads/{id}/assign` | PATCH | Any* | Assign/self-claim (*members can only self-claim unassigned leads) |
-| `/api/leads/{id}/notes` | POST | Any* | Add a note (*only if assigned to you, or admin) |
-
-All list/detail responses return proper status codes: `200` success, `201` created, `401` no/invalid token, `403` permission denied, `404` not found, `422` validation error.
+- **Backend** (`backend/`): FastAPI, SQLAlchemy 2, psycopg 3, Alembic, PyJWT
+  cookie sessions, bcrypt. Every tenant row carries `workspace_id`; queries go
+  through `app/scoping.py` and `app/services/`. Production data lives in
+  workspace `main`; each demo visitor gets a throwaway workspace.
+- **Frontend** (`frontend/`): Vite, React 18, TypeScript, TanStack Query,
+  React Router, Tailwind with CSS-variable tokens, Radix, dnd-kit, cmdk.
+- **Hosting**: one Vercel project at the repo root. `vercel.json` builds the
+  frontend into `frontend/dist` and serves FastAPI as one Python 3.12
+  function (`api/index.py`) on the same origin, with a daily cron on
+  `/api/cron/daily`. Database: Neon Postgres (free tier). Vercel Hobby limits
+  apply (one cron a day, function time limit, non-commercial).
 
 ## Local setup
 
-### Backend
+Needs Python 3.12+ (3.14 works), Node 22 and Docker.
+
 ```bash
+# Postgres 16 for development and tests, on 127.0.0.1:55439
+backend/scripts/test-db.sh up
+
 cd backend
-python -m venv venv
-venv\Scripts\activate        # Windows
-# source venv/bin/activate   # macOS/Linux
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+export APP_ENV=development
+export DATABASE_URL=postgresql+psycopg://kindling:test@127.0.0.1:55439/kindling_test
+export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+alembic upgrade head
+python -m app.cli create-admin --email you@example.com --name "Your Name" --workspace main
+python -m app.cli seed-sample --workspace main     # optional sample data
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-python -m pip install -r requirements.txt
-```
-
-Create `.env`:
-```env
-DATABASE_URL=postgresql://<user>:<password>@localhost:5432/leadflow_db
-JWT_SECRET_KEY=<any long random string>
-ALLOWED_ORIGINS=http://localhost:5173
-```
-
-```bash
-createdb leadflow_db
-python -m uvicorn app.main:app --reload --port 8000
-python seed.py   # creates demo admin + member accounts
-```
-
-### Frontend
-```bash
+# second terminal
 cd frontend
 npm install
+npm run dev        # http://127.0.0.1:5299, /api is proxied to 127.0.0.1:8000
 ```
-Create `.env`: 
-```env
-VITE_API_BASE_URL=http://127.0.0.1:8000
-```
+
+`backend/scripts/test-db.sh down` removes the database container.
+
+## Tests
 
 ```bash
-npm run dev
+# backend: 411 tests on real Postgres 16 (unit, API, permissions, isolation, migrations)
+cd backend && . .venv/bin/activate && eval "$(scripts/test-db.sh env)"
+ruff check . && pytest
+
+# frontend: 144 Vitest tests, lint, typecheck, build
+cd frontend
+npm run lint && npm run typecheck && npm test && npm run build
+
+# end-to-end: 81 Playwright tests at 390, 1366 and 1920 px (plus a 768 px layout sweep)
+eval "$(../backend/scripts/test-db.sh env)"
+npx playwright install chromium
+npx playwright test
 ```
 
-### Tests
-```bash
-cd backend
-JWT_SECRET_KEY=test-key python -m pytest tests/ -v
-```
-14 tests: auth rules (login success/failure, protected-route rejection, admin-only user creation) and 2+ core flows (public capture → appears in list; the full member self-claim/status/notes permission workflow). Tests run against an in-memory SQLite database — no external DB needed to run them.
+The end-to-end run starts its own servers (`uvicorn` on 127.0.0.1:58001 and
+`vite preview` on 127.0.0.1:54173) against the `kindling_e2e_test` database,
+which it rebuilds from scratch each run. It covers the public form to a won
+deal, the demo and its isolation, lost reasons, a 300-row CSV import, CSV
+export escaping, team deactivation, admin-only screens, session expiry, and a
+layout check on every screen at every width (no sideways scroll, shared left
+edge, full use of wide screens, axe with no serious or critical issues, no
+console errors).
 
-## Deployment (free tier)
+CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull
+request to `main` and `v2`, plus `alembic check` and dependency audits
+(warnings only).
 
-**Backend + Postgres — Render:**
-1. Push this repo to GitHub.
-2. On [render.com](https://render.com): New → PostgreSQL (free tier) → note the connection string.
-3. New → Web Service → connect the repo, root directory `backend`, build command `pip install -r requirements.txt`, start command `python seed.py && uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-4. Environment variables: `DATABASE_URL` (from step 2), `JWT_SECRET_KEY` (generate one), `ALLOWED_ORIGINS` (your frontend URL, added after step below).
+## Migrations
 
-**Frontend — Vercel or Netlify:**
-1. Import the repo, root directory `frontend`, build command `npm run build`, output directory `dist`.
-2. Environment variable: `VITE_API_BASE_URL` = your Render backend URL.
-3. Once deployed, go back to the Render backend and set `ALLOWED_ORIGINS` to this frontend URL, then redeploy the backend.
+Alembic migrations live in `backend/alembic/versions/`. `0001_baseline` is
+the exact v1 schema: it is **stamped** on the existing production database,
+never run there. Every later migration is additive with a `downgrade()`.
 
-## Note on AI usage
-I used Claude to help design the permission model, scaffold the FastAPI/React code, and write the test suite. Writing the tests actually caught a real bug — a UUID stored as a string was being compared against a UUID object from the request schema, which silently broke the "member self-claims a lead" permission check. I fixed that myself once the failing test pointed at it. The specific permission rules (what exactly "member" can and can't do) were a judgment call I made and documented above, since the brief only said "two roles" without specifying the boundary.
+## Deploying
+
+See [`docs/DEPLOY.md`](docs/DEPLOY.md): the owner checklist for the new
+Vercel project, the separate preview database, env vars, the rehearsal, the
+cutover and rollback.

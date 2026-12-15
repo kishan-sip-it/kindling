@@ -117,7 +117,7 @@ describe("Reports", () => {
     await user.click(within(funnel).getByRole("button", { name: "Show chart" }));
     expect(within(funnel).queryByRole("table")).toBeNull();
 
-    await user.click(within(funnel).getByRole("link", { name: /Warming: 22 leads/ }));
+    await user.click(within(funnel).getByRole("link", { name: /Warming 22 leads/ }));
     expect(await screen.findByText("At /leads?status=contacted&created_from=2026-01-01")).toBeInTheDocument();
   });
 

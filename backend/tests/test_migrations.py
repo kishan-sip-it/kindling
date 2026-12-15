@@ -22,6 +22,7 @@ EXPRESSION_INDEXES = {
     "ix_leads_ws_active": "leads",
     "ix_notes_lead_occurred": "notes",
     "ix_notifications_user_read_created": "notifications",
+    "ux_tags_ws_name_lower": "tags",
 }
 
 

@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select
@@ -41,10 +41,12 @@ from app.models import (
     Task,
     User,
     Workspace,
+    lead_tags,
 )
 from app.schemas.activities import ActivityCreate
 from app.schemas.leads import EDITABLE_FIELDS, LeadCreate, LeadFilters, LeadUpdate, PublicLeadIn
 from app.scoping import get_or_404, scoped
+from app.services import audit
 from app.services.activity_service import add_activity, denied, log_activity, touch
 from app.services.demo_seed import SANDBOX_CAPS
 from app.services.text import escape_like, normalize_email, phone_digits
@@ -303,7 +305,11 @@ def filter_clauses(f: LeadFilters, ctx: "Ctx", now: datetime) -> list[ColumnElem
         where.append(Lead.expected_close_date <= f.close_before)
     if f.view:
         where.append(view_clause(f.view, ctx, now))
-    # f.tag is applied once tags exist (K10).
+    if f.tag:
+        # Any of the tags. lead_tags has no workspace_id: the outer query is
+        # scoped to the caller's leads, so a foreign tag id matches nothing.
+        tagged = select(lead_tags.c.lead_id).where(lead_tags.c.tag_id.in_([str(t) for t in f.tag]))
+        where.append(Lead.id.in_(tagged))
     return where
 
 
@@ -359,6 +365,31 @@ def list_leads(
         .limit(page_size)
     ).all()
     return list(items), int(total or 0), lead_counts(db, ctx, now)
+
+
+EXPORT_BATCH = 500
+
+
+def export_leads(db: Session, ctx: "Ctx", f: LeadFilters) -> tuple[int, Iterator[Lead]]:
+    """The leads of the current filter for CSV export, in the list's order,
+    fetched EXPORT_BATCH rows at a time (owner and tags loaded per batch).
+    Only admins export, or members when the workspace allows it (403
+    export_not_allowed). Records the `export` audit event and commits it
+    before the rows stream."""
+    if not policies.can_export(ctx.user, read_settings(ctx.workspace)):
+        raise PermissionDenied("Ask an admin to turn on CSV export for members.", "export_not_allowed")
+    now = _now()
+    query = scoped(db, Lead, ctx).where(*filter_clauses(f, ctx, now))
+    total = int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
+    filters = f.model_dump(mode="json", exclude_defaults=True)
+    audit.record(db, ctx, "export", meta={"count": total, "filters": filters})
+    db.commit()
+    rows = db.scalars(
+        query.options(selectinload(Lead.assigned_to))
+        .order_by(*order_by(f.sort))
+        .execution_options(yield_per=EXPORT_BATCH)
+    )
+    return total, iter(rows)
 
 
 # --- single lead -----------------------------------------------------------------
@@ -464,6 +495,38 @@ def update_lead(db: Session, ctx: "Ctx", lead_id: object, data: LeadUpdate) -> L
     return lead
 
 
+def apply_status(
+    db: Session, ctx: "Ctx", lead: Lead, new: str, lost_reason: Optional[str], now: datetime,
+    *, require_reason: bool = True,
+) -> bool:
+    """Move `lead` to stage `new` with its activity row and hooks, without
+    committing (single moves and bulk share it). Returns False for the same
+    stage (no-op, no row). Lost needs a reason unless `require_reason` is
+    off (Undo puts back a v1 lead that was lost without one)."""
+    old = lead.status
+    if new == old:
+        return False
+    meta: dict[str, Any] = {"from": old, "to": new}
+    reason = (lost_reason or "").strip()
+    lost = new == LeadStatus.lost.value
+    if lost:
+        if not reason and require_reason:
+            raise AppError(422, "lost_reason_required", "Pick a reason before marking this lead as lost.",
+                           "lost_reason")
+        if reason:
+            meta["reason"] = reason
+
+    lead.status = new
+    lead.stage_changed_at = now
+    lead.lost_reason = (reason or None) if lost else None
+    touch(lead, now, response=True)
+    log_activity(db, lead=lead, action="lost" if lost else "status_changed", actor_id=ctx.user.id,
+                 detail=f"{old} → {new}", meta=meta)
+    for hook in on_status_changed:
+        hook(db, ctx, lead, old)
+    return True
+
+
 def change_status(
     db: Session, ctx: "Ctx", lead_id: object, status: object, lost_reason: Optional[str]
 ) -> tuple[Lead, int]:
@@ -472,32 +535,35 @@ def change_status(
     started. Returns the lead and its open task count ("Close N open tasks?")."""
     lead = get_lead(db, ctx, lead_id)
     _deny_edit(ctx, lead)
-    new = LeadStatus(status).value
-    old = lead.status
-    if new == old:
-        return lead, _open_task_count(db, ctx, lead)
-
-    meta: dict[str, Any] = {"from": old, "to": new}
-    reason = (lost_reason or "").strip()
-    lost = new == LeadStatus.lost.value
-    if lost:
-        if not reason:
-            raise AppError(422, "lost_reason_required", "Pick a reason before marking this lead as lost.",
-                           "lost_reason")
-        meta["reason"] = reason
-
-    now = _now()
-    lead.status = new
-    lead.stage_changed_at = now
-    lead.lost_reason = reason if lost else None
-    touch(lead, now, response=True)
-    log_activity(db, lead=lead, action="lost" if lost else "status_changed", actor_id=ctx.user.id,
-                 detail=f"{old} → {new}", meta=meta)
-    for hook in on_status_changed:
-        hook(db, ctx, lead, old)
-    db.commit()
-    db.refresh(lead)
+    if apply_status(db, ctx, lead, LeadStatus(status).value, lost_reason, _now()):
+        db.commit()
+        db.refresh(lead)
     return lead, _open_task_count(db, ctx, lead)
+
+
+def active_member(db: Session, ctx: "Ctx", user_id: object, field: str = "assignee_id") -> User:
+    """An active person of the caller's workspace, else 422 invalid_assignee."""
+    return _active_member(db, ctx, user_id, field)
+
+
+def apply_assign(db: Session, ctx: "Ctx", lead: Lead, target: Optional[User], now: datetime) -> bool:
+    """Give `lead` to `target` (None = unassign) with its activity row and
+    hooks, without committing. Returns False when the owner is unchanged."""
+    old = lead.assigned_to_id
+    if (str(old) if old else None) == (str(target.id) if target else None):
+        return False
+    lead.assigned_to_id = target.id if target else None
+    lead.updated_at = now
+    if target:
+        log_activity(db, lead=lead, action="assigned", actor_id=ctx.user.id,
+                     detail=f"Assigned to {target.full_name}",
+                     meta={"to_id": str(target.id), "to_name": target.full_name})
+    else:
+        log_activity(db, lead=lead, action="unassigned", actor_id=ctx.user.id, detail="Unassigned",
+                     meta={"to_id": None, "to_name": None})
+    for hook in on_assigned:
+        hook(db, ctx, lead, old)
+    return True
 
 
 def assign(db: Session, ctx: "Ctx", lead_id: object, assignee_id: Optional[object]) -> Lead:
@@ -510,23 +576,9 @@ def assign(db: Session, ctx: "Ctx", lead_id: object, assignee_id: Optional[objec
             raise PermissionDenied("You can claim this lead for yourself. Only an admin can assign it to someone else.")
         raise PermissionDenied("This lead belongs to someone else. Only an admin can reassign it.")
     target = _active_member(db, ctx, target_id, "assignee_id") if target_id else None
-
-    old = lead.assigned_to_id
-    if (str(old) if old else None) == target_id:
-        return lead
-    lead.assigned_to_id = target.id if target else None
-    lead.updated_at = _now()
-    if target:
-        log_activity(db, lead=lead, action="assigned", actor_id=ctx.user.id,
-                     detail=f"Assigned to {target.full_name}",
-                     meta={"to_id": str(target.id), "to_name": target.full_name})
-    else:
-        log_activity(db, lead=lead, action="unassigned", actor_id=ctx.user.id, detail="Unassigned",
-                     meta={"to_id": None, "to_name": None})
-    for hook in on_assigned:
-        hook(db, ctx, lead, old)
-    db.commit()
-    db.refresh(lead)
+    if apply_assign(db, ctx, lead, target, _now()):
+        db.commit()
+        db.refresh(lead)
     return lead
 
 

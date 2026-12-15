@@ -16,6 +16,8 @@ from app.models import (
     Note,
     Notification,
     RateLimit,
+    SavedView,
+    Tag,
     Task,
     User,
     Workspace,
@@ -95,6 +97,14 @@ def test_start_demo_creates_seeded_sandbox(db):
     assert values and min(values) >= 25000 and max(values) <= 1200000
     assert all(lead.lost_reason for lead in leads if lead.status == "lost")
     assert any(lead.utm_source for lead in leads)
+
+    assert _count(db, Tag, ws_id) == 4
+    assert _count(db, SavedView, ws_id) == 2
+    assert any(lead.tags for lead in leads)
+    tags = c.get("/api/tags").json()
+    assert len(tags) == 4 and all(t["lead_count"] > 0 for t in tags)
+    views = c.get("/api/views").json()
+    assert len(views) == 2 and any(v["shared"] for v in views)
 
 
 def test_demo_admin_today_has_work(db):

@@ -10,23 +10,26 @@ purge_expired() deletes only workspaces with is_demo = true whose expires_at
 has passed. The database trigger workspaces_protect_real refuses to delete
 any other workspace too, so a bug here can never cascade into `main`.
 
-Tags and saved views join the seed once their tables exist (K10).
+Tags and saved views are seeded last, so adding them did not change the
+leads, tasks and timeline a given workspace id produces. Seeding reuses a
+workspace's existing tags by name, so seed-sample can run twice.
 """
 
 from __future__ import annotations
 
 import random
 import secrets
+import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from app import timeutil
 from app.errors import AppError
-from app.models import ActivityLog, Lead, Note, Task, User, UserRole, Workspace
+from app.models import ActivityLog, Lead, Note, SavedView, Tag, Task, User, UserRole, Workspace, lead_tags
 from app.services.user_service import demo_email
 from app.services.workspace_service import new_form_key
 from app.workspace_settings import read_settings
@@ -107,6 +110,19 @@ TASK_TITLES = {
     "meeting": ("Site visit at {company}", "Proposal review with {first}"),
     "todo": ("Prepare the load calculation for {company}", "Get the roof drawings from {first}"),
 }
+
+# 4 tags (spec §6.3): name, swatch, and which leads get it.
+SEED_TAGS = (
+    ("Hot", "ember", lambda lead: lead.status in ("contacted", "qualified") and (lead.value_amount or 0) >= 600_000),
+    ("Subsidy", "teal", lambda lead: lead.message is not None and "subsidy" in lead.message.lower()),
+    ("Commercial", "sky", lambda lead: lead.company_size in ("51-200", "201-500")),
+    ("Referral partner", "gold", lambda lead: lead.source == "referral"),
+)
+# 2 saved views (spec §6.3): one personal for the admin, one shared.
+SEED_VIEWS = (
+    ("My open deals", {"owner": "me", "status": ["new", "contacted", "qualified"], "sort": "next_due"}, False),
+    ("Big deals", {"value_min": 500000, "status": ["contacted", "qualified"], "sort": "-value"}, True),
+)
 
 # Per person: how many tasks are overdue, due today, this week, later, done.
 # The first person (the admin) always has at least 3 overdue and 3 due today.
@@ -212,6 +228,7 @@ def seed(db: Session, ws: Workspace, users: list[User], now: datetime) -> None:
     _seed_history(db, rng, ws, leads, users)
     _seed_timeline(db, rng, ws, leads, users, now)
     _seed_tasks(db, rng, ws, leads, users, now)
+    _seed_tags_and_views(db, rng, ws, leads, users)
     db.flush()
 
 
@@ -284,6 +301,30 @@ def _seed_tasks(db: Session, rng: random.Random, ws: Workspace, leads: list[Lead
                     created_at=now - timedelta(days=rng.randint(5, 20)),
                 ))
     db.add_all(tasks)
+
+
+def _seed_tags_and_views(db: Session, rng: random.Random, ws: Workspace, leads: list[Lead],
+                         users: list[User]) -> None:
+    # Unscoped by ctx (seeding has no session): this one workspace's tags.
+    existing = {t.name.lower(): t for t in db.scalars(select(Tag).where(Tag.workspace_id == ws.id))}
+    links: list[dict[str, object]] = []
+    for name, color, applies in SEED_TAGS:
+        tag = existing.get(name.lower())
+        if tag is None:
+            tag = Tag(id=uuid.uuid4(), workspace_id=ws.id, name=name, color=color)
+            db.add(tag)
+        chosen = [lead for lead in leads if applies(lead)]
+        if not chosen:  # every tag is in use, whatever the draw
+            chosen = [rng.choice(leads)]
+        links.extend({"lead_id": lead.id, "tag_id": tag.id} for lead in chosen)
+    db.flush()
+    # One INSERT for every link (the leads' tags are not loaded yet, so
+    # nothing in the session goes stale).
+    db.execute(insert(lead_tags), links)
+    db.add_all([
+        SavedView(workspace_id=ws.id, owner_id=users[0].id, name=name, query=query, shared=shared, position=i)
+        for i, (name, query, shared) in enumerate(SEED_VIEWS)
+    ])
 
 
 # --- sandbox lifecycle ---------------------------------------------------------

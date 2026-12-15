@@ -7,7 +7,7 @@ response. The rules and every (workspace-scoped) query live in
 services/lead_service.py; AppError subclasses become HTTP errors in
 app/errors.py.
 
-Static paths (/duplicates, later /export.csv, /bulk, /import) are declared
+Static paths (/duplicates, /export.csv, /bulk, /import) are declared
 before /{lead_id}, so they are never parsed as an id (spec §4.1).
 """
 
@@ -15,12 +15,18 @@ from typing import Annotated, List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app import timeutil
 from app.database import get_db
-from app.deps import Ctx, get_ctx
+from app.deps import Ctx, get_ctx, require_admin
 from app.schemas import (
+    BulkOut,
+    BulkRequest,
     DuplicateOut,
+    ImportOut,
+    ImportRequest,
     LeadAssignUpdate,
     LeadCounts,
     LeadCreate,
@@ -39,7 +45,8 @@ from app.schemas import (
     task_brief,
     user_brief,
 )
-from app.services import lead_service
+from app.services import bulk, csv_io, import_service, lead_service
+from app.workspace_settings import read_settings
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
@@ -83,6 +90,32 @@ def duplicates(
     ctx: Ctx = Depends(get_ctx),
 ):
     return [duplicate_out(d) for d in lead_service.find_duplicates(db, ctx, email, phone, exclude_id)]
+
+
+@router.post("/bulk", response_model=BulkOut)
+def bulk_action(payload: BulkRequest, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
+    return bulk.apply(db, ctx, [str(i) for i in payload.ids], payload.action, payload.payload)
+
+
+@router.get("/export.csv")
+def export_csv(
+    filters: Annotated[LeadFilters, Query()],
+    db: Session = Depends(get_db),
+    ctx: Ctx = Depends(get_ctx),
+):
+    """The current filter as CSV (UTF-8 BOM, formula-escaped), streamed."""
+    _, rows = lead_service.export_leads(db, ctx, filters)
+    day = timeutil.local_date(timeutil.utcnow(), ctx.user.timezone).isoformat()
+    return StreamingResponse(
+        csv_io.export_stream(rows, read_settings(ctx.workspace)["currency"]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="kindling-leads-{day}.csv"'},
+    )
+
+
+@router.post("/import", response_model=ImportOut)
+def import_leads(payload: ImportRequest, db: Session = Depends(get_db), ctx: Ctx = Depends(require_admin)):
+    return import_service.run(db, ctx, payload.rows, payload.mapping, payload.on_duplicate, payload.dry_run)
 
 
 @router.get("/{lead_id}", response_model=LeadDetailOut)

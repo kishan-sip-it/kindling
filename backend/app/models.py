@@ -14,6 +14,8 @@ Data model for the lead management app.
   without reconstructing it from other tables.
 - Task: a follow-up (the lead's next step), optionally linked to a lead.
 - Notification: an in-app notification for one user (the bell).
+- Tag: a workspace label (name + one of 8 swatches) on leads, via lead_tags.
+- SavedView: a named Leads filter, personal or shared with the workspace.
 """
 
 import enum
@@ -31,7 +33,9 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    PrimaryKeyConstraint,
     String,
+    Table,
     Text,
     TypeDecorator,
     func,
@@ -96,6 +100,8 @@ ACTIVITY_OUTCOMES = ("connected", "no_answer", "left_voicemail", "replied", "mee
 # Migration 0007 (CHECK constraints).
 TASK_KINDS = ("call", "email", "meeting", "todo")
 NOTIFICATION_KINDS = ("assigned", "stage_changed_by_other", "new_web_lead", "task_overdue")
+# Migration 0008 (CHECK constraint): the 8 tag swatches.
+TAG_COLORS = ("gold", "amber", "orange", "ember", "rose", "sky", "teal", "stone")
 
 
 def _in_check(column: str, values: tuple[str, ...]) -> str:
@@ -195,6 +201,11 @@ class Lead(Base):
     archived_at = Column(DateTime(timezone=True), nullable=True)
     created_by_id = Column(GUID(), ForeignKey("users.id", name="fk_leads_created_by_id"), nullable=True)
     created_by = relationship("User", foreign_keys=[created_by_id])
+
+    # Loaded with every lead query (one extra SELECT per query, never per row),
+    # so lists, board, Today and export all show tags without an N+1.
+    tags = relationship("Tag", secondary="lead_tags", lazy="selectin",
+                        order_by=lambda: [func.lower(Tag.name), Tag.id])
 
     notes = relationship("Note", back_populates="lead", cascade="all, delete-orphan", order_by="Note.created_at.desc()")
     activity = relationship("ActivityLog", back_populates="lead", cascade="all, delete-orphan", order_by="ActivityLog.created_at.desc()")
@@ -304,6 +315,49 @@ class AuditEvent(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
 
 
+# Migration 0008. A lead-tag link carries no workspace_id: both ends are
+# tenant rows, and every query reaches it through a scoped Lead or Tag.
+lead_tags = Table(
+    "lead_tags",
+    Base.metadata,
+    Column("lead_id", GUID(), ForeignKey("leads.id", name="fk_lead_tags_lead_id", ondelete="CASCADE"),
+           nullable=False),
+    Column("tag_id", GUID(), ForeignKey("tags.id", name="fk_lead_tags_tag_id", ondelete="CASCADE"),
+           nullable=False),
+    PrimaryKeyConstraint("lead_id", "tag_id", name="pk_lead_tags"),
+)
+
+
+class Tag(Base):
+    """A workspace label on leads (migration 0008). Names are unique per
+    workspace, case-insensitively (index ux_tags_ws_name_lower)."""
+
+    __tablename__ = "tags"
+    __table_args__ = (CheckConstraint(_in_check("color", TAG_COLORS), name="ck_tags_color"),)
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = Column(GUID(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    name = Column(String(40), nullable=False)
+    color = Column(String(16), nullable=False)
+
+
+class SavedView(Base):
+    """A named Leads filter (migration 0008): `query` holds the list's query
+    parameters. Personal views are visible to their owner only; shared views
+    to the whole workspace (editable by admins)."""
+
+    __tablename__ = "saved_views"
+
+    id = Column(GUID(), primary_key=True, default=uuid.uuid4)
+    workspace_id = Column(GUID(), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    owner_id = Column(GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name = Column(String(60), nullable=False)
+    query = Column(JSONB, nullable=False)
+    shared = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    position = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+
+
 class RateLimit(Base):
     """Fixed-window counters (security/ratelimit.py). Not a tenant table."""
 
@@ -351,6 +405,11 @@ Index("ix_tasks_lead_id", Task.lead_id)
 Index("ix_notifications_user_read_created", Notification.user_id, Notification.read_at,
       Notification.created_at.desc())
 
+# Migration 0008.
+Index("ux_tags_ws_name_lower", Tag.workspace_id, func.lower(Tag.name), unique=True)
+Index("ix_lead_tags_tag_id", lead_tags.c.tag_id)
+Index("ix_saved_views_ws_owner", SavedView.workspace_id, SavedView.owner_id)
+
 EXPRESSION_INDEX_NAMES = frozenset(
     {
         "ux_users_email_lower",
@@ -363,5 +422,6 @@ EXPRESSION_INDEX_NAMES = frozenset(
         "ix_leads_ws_active",  # partial index
         "ix_notes_lead_occurred",
         "ix_notifications_user_read_created",  # DESC
+        "ux_tags_ws_name_lower",
     }
 )

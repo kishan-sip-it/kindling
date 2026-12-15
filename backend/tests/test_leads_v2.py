@@ -358,7 +358,7 @@ def test_list_query_count_is_constant(db):
         event.remove(engine, "before_cursor_execute", count)
     assert r.status_code == 200 and len(r.json()["items"]) == 30
     assert all(i["owner"] for i in r.json()["items"])
-    assert len(statements) <= 6, statements
+    assert len(statements) <= 7, statements  # 7th: the tags of every listed lead (one selectin, K10)
 
 
 def test_related_leads(db):

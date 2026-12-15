@@ -67,6 +67,49 @@ def can_export(user: Any, settings: Mapping[str, Any]) -> bool:
     return is_admin(user) or bool(settings.get("members_can_export"))
 
 
+def can_create_tag(user: Any) -> bool:
+    """Anyone may add a tag; renaming, recolouring and deleting are admin-only."""
+    return user is not None
+
+
+def can_manage_tags(user: Any) -> bool:
+    return is_admin(user)
+
+
+def can_see_view(user: Any, view: Any) -> bool:
+    """Shared views are visible to the workspace, personal ones to their owner."""
+    return bool(view.shared) or _same(view.owner_id, user.id)
+
+
+def can_share_view(user: Any) -> bool:
+    return is_admin(user)
+
+
+def can_edit_view(user: Any, view: Any) -> bool:
+    """Admins edit shared views and their own; members only their personal ones."""
+    if not can_see_view(user, view):
+        return False
+    if view.shared:
+        return is_admin(user)
+    return _same(view.owner_id, user.id)
+
+
+def bulk_denial(user: Any, lead: Any, action: str, target_id: str | None = None) -> str | None:
+    """Why `user` may not apply bulk `action` to `lead` (spec §5 Bulk), or None.
+    assign: like a single assignment (members claim unassigned leads or
+    unassign themselves); status and tags: like editing the lead; archive:
+    admins only. Reasons: admin_only, not_owner, claim_first."""
+    if action == "archive":
+        return None if can_archive(user) else "admin_only"
+    if action == "assign":
+        if can_assign(user, lead, target_id):
+            return None
+        if target_id is not None and not _same(target_id, user.id):
+            return "admin_only"
+        return "not_owner"
+    return edit_denial(user, lead)
+
+
 def _aware(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 

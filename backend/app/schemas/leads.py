@@ -146,7 +146,7 @@ class LeadFilters(BaseModel):
     status: List[LeadStatus] = []
     owner: Optional[str] = Field(None, max_length=36)
     assigned_to_id: Optional[UUID] = None
-    tag: List[UUID] = []  # tags arrive in K10; accepted (and not yet applied) until then
+    tag: List[UUID] = []  # any of these tags
     source: Optional[str] = Field(None, max_length=100)
     q: Optional[str] = Field(None, max_length=200)
     search: Optional[str] = Field(None, max_length=200)
@@ -172,6 +172,16 @@ class LeadFilters(BaseModel):
     @property
     def text(self) -> str:
         return (self.q or self.search or "").strip()
+
+
+class TagBrief(BaseModel):
+    id: UUID
+    name: str
+    color: str
+
+
+def tag_brief(tag) -> TagBrief:
+    return TagBrief(id=tag.id, name=tag.name, color=tag.color)
 
 
 class TaskBrief(BaseModel):
@@ -210,7 +220,7 @@ class LeadOut(BaseModel):
     created_by_id: Optional[UUID] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    tags: List[Dict[str, Any]] = []      # K10
+    tags: List[TagBrief] = []  # sorted by name
     next_task: Optional[TaskBrief] = None  # the earliest open task (no due date sorts last)
 
 
@@ -276,6 +286,7 @@ def lead_fields(lead, next_task=None) -> Dict[str, Any]:
     next_task is the Task row the caller looked up, see lead_service.next_tasks)."""
     data = {name: getattr(lead, name) for name in _LEAD_COLUMNS}
     data["owner"] = user_brief(lead.assigned_to)
+    data["tags"] = [tag_brief(t) for t in lead.tags]
     data["next_task"] = task_brief(next_task)
     return data
 

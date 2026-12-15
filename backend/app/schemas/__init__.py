@@ -4,6 +4,8 @@ common.py   shared types (Email, UserBrief) plus auth, account and users
 leads.py    leads, list filters and counts
 activities.py timeline and activities
 tasks.py    follow-up tasks
+tags.py     tags and saved views
+bulk.py     bulk actions and CSV import
 home.py     Today, pipeline and notifications
 team.py     team admin, workspace settings and audit
 Everything is re-exported here, so `from app.schemas import X` keeps working.
@@ -16,6 +18,13 @@ from app.schemas.activities import (
     NoteCreate,
     NoteOut,
     TimelineOut,
+)
+from app.schemas.bulk import (
+    IMPORT_FIELDS,
+    BulkOut,
+    BulkRequest,
+    ImportOut,
+    ImportRequest,
 )
 from app.schemas.common import (
     AuthResult,
@@ -55,11 +64,13 @@ from app.schemas.leads import (
     PublicLeadCreate,
     PublicLeadIn,
     RelatedOut,
+    TagBrief,
     duplicate_out,
     lead_fields,
     lead_out,
     task_brief,
 )
+from app.schemas.tags import TagCreate, TagOut, TagUpdate, ViewCreate, ViewOut, ViewUpdate
 from app.schemas.tasks import (
     TaskComplete,
     TaskCreate,
@@ -96,4 +107,6 @@ __all__ = [
     "TaskSnooze", "TaskUpdate", "task_brief", "task_out", "NextTaskIn",
     "AuditEventOut", "AuditListOut", "DeactivateOut", "DeactivateRequest", "FormKeyOut", "InviteOut",
     "OneTimePasswordOut", "TeamUserOut", "UserInvite", "UserUpdate", "WorkspaceOut", "WorkspaceUpdate",
+    "IMPORT_FIELDS", "BulkOut", "BulkRequest", "ImportOut", "ImportRequest", "TagBrief",
+    "TagCreate", "TagOut", "TagUpdate", "ViewCreate", "ViewOut", "ViewUpdate",
 ]

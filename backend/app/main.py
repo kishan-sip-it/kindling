@@ -29,9 +29,11 @@ from app.routers import (  # noqa: E402
     notifications,
     pipeline,
     public,
+    tags,
     tasks,
     today,
     users,
+    views,
     workspace,
 )
 from app.security import dbguard  # noqa: E402
@@ -124,6 +126,8 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router)
     app.include_router(workspace.router)
     app.include_router(audit.router)
+    app.include_router(tags.router)
+    app.include_router(views.router)
 
     @app.get("/api/health")
     def health_check(deep: bool = False, db: Session = Depends(get_db)):

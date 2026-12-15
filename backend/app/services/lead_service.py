@@ -250,6 +250,22 @@ def create_public_lead(
 
 # --- list --------------------------------------------------------------------
 
+def stage_changed() -> Any:
+    """When the lead entered its current stage (v1 rows may lack stage_changed_at)."""
+    return func.coalesce(Lead.stage_changed_at, Lead.created_at)
+
+
+def stage_age_clause(now: datetime, min_days: Optional[int], max_days: Optional[int]) -> ColumnElement[bool]:
+    """Whole days in the current stage between min_days and max_days
+    (inclusive; None is open-ended). Reports' aging grid uses this too."""
+    clauses: list[ColumnElement[bool]] = []
+    if min_days is not None:
+        clauses.append(stage_changed() <= now - timedelta(days=min_days))
+    if max_days is not None:
+        clauses.append(stage_changed() > now - timedelta(days=max_days + 1))
+    return and_(*clauses)
+
+
 def view_clause(view: str, ctx: "Ctx", now: datetime) -> ColumnElement[bool]:
     is_open = Lead.status.in_(OPEN_STATUSES)
     if view == "waiting":
@@ -303,6 +319,14 @@ def filter_clauses(f: LeadFilters, ctx: "Ctx", now: datetime) -> list[ColumnElem
         where.append(Lead.created_at < _day_start(f.created_to + timedelta(days=1), tz))
     if f.close_before:
         where.append(Lead.expected_close_date <= f.close_before)
+    if f.stage_changed_from:
+        where.append(stage_changed() >= _day_start(f.stage_changed_from, tz))
+    if f.stage_changed_to:
+        where.append(stage_changed() < _day_start(f.stage_changed_to + timedelta(days=1), tz))
+    if f.stage_age_min is not None or f.stage_age_max is not None:
+        where.append(stage_age_clause(now, f.stage_age_min, f.stage_age_max))
+    if f.lost_reason:
+        where.append(Lead.lost_reason == f.lost_reason)
     if f.view:
         where.append(view_clause(f.view, ctx, now))
     if f.tag:

@@ -155,6 +155,13 @@ class LeadFilters(BaseModel):
     created_from: Optional[date] = None
     created_to: Optional[date] = None
     close_before: Optional[date] = None
+    # Report drill-downs (spec §7.9): when the lead entered its current stage
+    # (closed in range for won/lost), days in the current stage, lost reason.
+    stage_changed_from: Optional[date] = None
+    stage_changed_to: Optional[date] = None
+    stage_age_min: Optional[int] = Field(None, ge=0, le=36500)
+    stage_age_max: Optional[int] = Field(None, ge=0, le=36500)
+    lost_reason: Optional[str] = Field(None, max_length=120)
     view: Optional[View] = None
     archived: Literal["0", "1", "only"] = "0"
     sort: SortKey = "-created_at"

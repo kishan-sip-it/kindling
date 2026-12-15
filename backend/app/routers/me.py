@@ -2,16 +2,17 @@
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from app.config import LOCAL_ENVS, get_settings
 from app.database import get_db
 from app.deps import Ctx, get_ctx
 from app.models import User, Workspace
 from app.schemas import AuthResult, MeOut, MeUpdate, PasswordChange, WorkspaceBrief
 from app.security.ratelimit import enforce, make_key
 from app.security.sessions import set_session_cookie
-from app.services import user_service
+from app.services import calendar_service, user_service
 from app.workspace_settings import read_settings
 
 router = APIRouter(prefix="/api/me", tags=["me"])
@@ -61,3 +62,13 @@ def change_password(
     # Every other session ended with the token_version bump; this one goes on.
     set_session_cookie(response, user, now)
     return AuthResult(user=me_out(user, ctx.workspace))
+
+
+@router.post("/calendar-token")
+def calendar_token(request: Request, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
+    """A new private calendar feed URL, shown once; the previous URL stops working."""
+    token = calendar_service.rotate_token(db, ctx.user)
+    url = request.url_for("calendar_feed", token=token)
+    if get_settings().app_env not in LOCAL_ENVS:
+        url = url.replace(scheme="https")  # hosted behind TLS; the proxy speaks http to the app
+    return {"url": str(url)}

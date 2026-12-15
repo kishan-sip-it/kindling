@@ -22,6 +22,7 @@ from app.routers import (  # noqa: E402
     activities,
     audit,
     auth,
+    calendar,
     cron,
     demo,
     leads,
@@ -29,6 +30,7 @@ from app.routers import (  # noqa: E402
     notifications,
     pipeline,
     public,
+    reports,
     tags,
     tasks,
     today,
@@ -128,6 +130,8 @@ def create_app() -> FastAPI:
     app.include_router(audit.router)
     app.include_router(tags.router)
     app.include_router(views.router)
+    app.include_router(reports.router)
+    app.include_router(calendar.router)
 
     @app.get("/api/health")
     def health_check(deep: bool = False, db: Session = Depends(get_db)):

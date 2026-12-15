@@ -12,7 +12,7 @@ from app.database import get_db
 from app.deps import Ctx, get_ctx
 from app.schemas import TaskComplete, TaskCreate, TaskListOut, TaskOut, TaskSnooze, TaskUpdate, task_out
 from app.schemas.tasks import DueParam, OwnerParam
-from app.services import task_service
+from app.services import calendar_service, task_service
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -40,6 +40,14 @@ def list_tasks(
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
 def create_task(payload: TaskCreate, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
     return _out(task_service.create(db, ctx, payload), ctx)
+
+
+@router.get("/{task_id}.ics")
+def task_ics(task_id: UUID, db: Session = Depends(get_db), ctx: Ctx = Depends(get_ctx)):
+    """One task as an .ics file ("Add to calendar")."""
+    body = calendar_service.task_ics(db, ctx, task_id, timeutil.utcnow())
+    return Response(body, media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="kindling-task.ics"'})
 
 
 @router.patch("/{task_id}", response_model=TaskOut)

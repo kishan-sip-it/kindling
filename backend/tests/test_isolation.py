@@ -37,6 +37,8 @@ ISOLATION_ROUTES: list[tuple[str, str, dict | None]] = [
     ("PATCH", "/api/views/{view}", {"name": "Hijacked"}),
     ("DELETE", "/api/views/{view}", None),
     ("POST", "/api/leads/bulk", {"ids": ["{lead}"], "action": "tag_add", "payload": {"tag_id": "{tag}"}}),
+    # K11: one task as .ics.
+    ("GET", "/api/tasks/{task}.ics", None),
 ]
 
 # GET routes whose body must not contain any main id.
@@ -49,6 +51,14 @@ LIST_ROUTES: list[str] = [
     "/api/notifications",
     "/api/tags",
     "/api/views",
+    # K11: reports.
+    "/api/reports/summary",
+    "/api/reports/funnel",
+    "/api/reports/sources",
+    "/api/reports/reps",
+    "/api/reports/won-by-month",
+    "/api/reports/aging",
+    "/api/reports/lost-reasons",
 ]
 
 
@@ -115,3 +125,18 @@ def test_sandbox_export_and_tag_filter_exclude_main(db, world):
     assert "Main Lead" not in r.text
     r = client.get(f"/api/leads?tag={ids['tag']}")
     assert r.status_code == 200 and r.json()["total"] == 0
+
+
+def test_sandbox_report_owner_from_main_is_422(db, world):
+    client, ids, *_ = world
+    r = client.get(f"/api/reports/reps?owner={ids['user']}")
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "invalid_owner"
+    assert ids["user"] not in r.text
+
+
+def test_sandbox_task_ics_404_and_feed_is_own(db, world):
+    client, ids, *_ = world
+    url = client.post("/api/me/calendar-token").json()["url"]
+    body = client.get(url.removeprefix("http://testserver")).text
+    assert "BEGIN:VCALENDAR" in body and ids["task"] not in body
